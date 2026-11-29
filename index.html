@@ -177,6 +177,14 @@
   button.tag:active { transform: scale(.96); }
   .desc { white-space: pre-wrap; font-size: 14.5px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 6px; max-height: 9.6em; overflow: hidden; position: relative; }
   .desc.open { max-height: none; }
+  .desc:not(.full) { cursor: pointer; -webkit-tap-highlight-color: transparent; } /* bấm vào mô tả để mở hết / thu gọn */
+  .cover-btn { position: relative; flex: none; border: 0; padding: 0; background: none; border-radius: 13px; -webkit-tap-highlight-color: transparent; }
+  .cover-btn:active { transform: scale(.97); }
+  .cover-btn .pen { position: absolute; right: -6px; bottom: -6px; width: 30px; height: 30px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; box-shadow: 0 2px 8px rgb(0 0 0 / .15); color: var(--accent); }
+  .cover-btn .pen svg { width: 15px; height: 15px; }
+  .cover-prev { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; color: var(--muted); font-size: 13.5px; }
+  .cover-prev .cover { width: 72px; font-size: 28px; }
+  .cover-acts { display: grid; grid-gap: 8px; }
   .desc:not(.open)::after { content: ""; position: absolute; top: auto; right: 0; bottom: 0; left: 0; height: 2.6em; background: linear-gradient(transparent, var(--card)); }
   .more { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 4px 2px 10px; font-size: 14px; }
   .go { width: 100%; margin: 6px 0 18px; }
@@ -379,11 +387,12 @@
 </svg>
 <div id="app"></div>
 <input type="file" id="file" hidden>
+<input type="file" id="coverFile" accept="image/*" hidden>
 <script>
 'use strict';
 /* Đọc truyện: web app chỉ đọc. Truyện nằm trong máy (IndexedDB), nhập từ file .wmkho xuất ở app TienIchWM (📱 Xuất kho).
    Nhập kho: so với tủ sách đang có, hiện truyện mới / có bản mới hơn / trùng y hệt để chọn rồi mới lưu (một giao dịch: lỗi giữa chừng thì không đổi gì), chỗ đang đọc vẫn giữ. */
-const APP_VERSION = '3.0.3 · 26/11/2026';
+const APP_VERSION = '3.1 · 29/11/2026';
 const FORMAT = 'TienIchWM-kho';
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -728,6 +737,8 @@ async function applyImport() {
         categories: Array.isArray(s.categories) ? s.categories.map(String) : [], description: String(s.description || ''), updated: s.updated || '',
         cover: typeof s.cover === 'string' && s.cover.startsWith('data:image/') ? s.cover : null,
         chapters: r.chs.map(c => ({ id: String(c.id), title: String(c.title || ''), words: Number(c.words) || 0 })), read: s.read || null };
+      // ảnh bìa đã đổi trên điện thoại: giữ lại, bìa trong file thành "bìa gốc" (Về bìa gốc vẫn được)
+      if (r.mode === 'replace' && r.old.coverOwn) { meta.coverOrig = meta.cover; meta.cover = r.old.cover; meta.coverOwn = true; }
       if (r.mode === 'replace') { removeStory(r.old.id); updated++; if (r.old.id !== id && favs.delete(r.old.id)) favs.add(id); }
       else { dropData(id); if (copy) copied++; else added++; }
       for (const c of r.chs) os('texts').put(String(c.text || ''), key2(id, String(c.id)));
@@ -788,6 +799,59 @@ async function toggleFav(id) {
   updateTabbar();
   toast(on ? '♥ Đã thêm vào Yêu thích' : 'Đã bỏ khỏi Yêu thích');
 }
+/* Đổi ảnh bìa của một truyện: chọn ảnh trong máy, thu nhỏ còn tối đa 600×900 rồi lưu cùng truyện (chỉ trên điện thoại này) */
+const $coverFile = document.getElementById('coverFile');
+function coverSheet() {
+  const s = story(S.sid);
+  if (!s) return;
+  openSheet(`<h3>Ảnh bìa</h3>
+    <div class="cover-prev">${coverHtml(s)}<span>${s.coverOwn ? 'Đang dùng ảnh bìa cậu tự chọn trên điện thoại này.' : 'Chọn một ảnh trong máy để làm bìa mới. Chỉ đổi trên điện thoại này.'}</span></div>
+    <div class="cover-acts"><button class="btn primary block" data-act="cover-pick">${icon('pen')}Chọn ảnh mới</button>
+    ${s.coverOwn ? `<button class="btn block" data-act="cover-reset">${icon('undo')}Về bìa gốc</button>` : ''}
+    <button class="btn block" data-act="close">Huỷ</button></div>`);
+}
+function loadImage(file) {
+  return new Promise((ok, fail) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('Không đọc được ảnh này, thử ảnh khác nhé')); };
+    img.src = url;
+  });
+}
+async function setCover(file) {
+  const s = story(S.sid);
+  if (!s || !file) return;
+  if (file.type && file.type.indexOf('image/') !== 0) { toast('File này không phải ảnh', true); return; }
+  showBusy('Đang đặt ảnh bìa…');
+  try {
+    const img = await loadImage(file), w0 = img.naturalWidth, h0 = img.naturalHeight;
+    if (!w0 || !h0) throw new Error('Không đọc được ảnh này, thử ảnh khác nhé');
+    const k = Math.min(1, 600 / w0, 900 / h0), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+    const url = c.toDataURL('image/jpeg', 0.86);
+    if (url.indexOf('data:image/') !== 0) throw new Error('Không xử lý được ảnh này');
+    const next = Object.assign({}, s, { cover: url, coverOwn: true, coverOrig: s.coverOwn ? (s.coverOrig || null) : (s.cover || null) });
+    await put('stories', next);
+    Object.assign(s, next);
+    hideBusy(); S.scrollTo = scrollY; render(); toast('✓ Đã đổi ảnh bìa');
+  } catch (e) {
+    hideBusy();
+    toast(e && e.name === 'QuotaExceededError' ? 'Điện thoại hết chỗ lưu, chưa đổi được bìa' : (e && e.message) || 'Không đổi được ảnh bìa', true);
+  }
+}
+async function resetCover() {
+  closeSheet();
+  const s = story(S.sid);
+  if (!s || !s.coverOwn) return;
+  const next = Object.assign({}, s, { cover: s.coverOrig || null });
+  delete next.coverOwn; delete next.coverOrig;
+  try { await put('stories', next); } catch (e) { toast('Không lưu được, thử lại nhé', true); return; }
+  delete s.coverOwn; delete s.coverOrig; s.cover = next.cover;
+  S.scrollTo = scrollY; render(); toast('Đã về bìa gốc');
+}
+$coverFile.addEventListener('change', () => { const f = $coverFile.files[0]; $coverFile.value = ''; if (f) setCover(f); });
+
 async function deleteStory(id) {
   const s = story(id);
   if (!s || !confirm(`Xoá truyện “${s.title}” khỏi điện thoại?
@@ -952,17 +1016,17 @@ function storyView() {
   try { const u = new URL(s.link); if (u.protocol === 'https:' || u.protocol === 'http:') link = u; } catch {}
   const linkName = link ? (/archiveofourown\.org$/i.test(link.hostname) ? 'AO3' : link.hostname.replace(/^www\./, '')) : '';
   $app.innerHTML = `<div class="wrap"><div class="top"><button class="ib" data-act="back" aria-label="Quay lại">${icon('back')}</button><span class="title"></span><button class="ib fav${S.favs.has(s.id) ? ' on' : ''}" data-act="fav" aria-pressed="${S.favs.has(s.id)}" aria-label="${S.favs.has(s.id) ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích'}">${icon('heart')}</button><button class="ib" data-act="settings" aria-label="Cài đặt">${icon('gear')}</button></div>
-    <div class="story-head">${coverHtml(s)}<div style="min-width:0"><h2>${esc(s.title)}</h2>${s.author ? `<div class="a">${esc(s.author)}</div>` : ''}
+    <div class="story-head"><button class="cover-btn" data-act="cover" aria-label="Đổi ảnh bìa">${coverHtml(s)}<span class="pen">${icon('pen')}</span></button><div style="min-width:0"><h2>${esc(s.title)}</h2>${s.author ? `<div class="a">${esc(s.author)}</div>` : ''}
       <div class="meta"><span>${num(s.chapters.length)} chương · ${num(words)} từ</span>${p ? `<span>Đã đọc ${pct(p.ratio)}</span>` : ''}</div>
       ${link ? `<a class="src-link" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer" data-src-link>${icon('link')}<span>Link gốc · ${esc(linkName)}</span></a>` : ''}</div></div>
     ${s.categories.length ? `<div class="tags">${s.categories.map(t => { const n = S.stories.filter(x => x.categories.includes(t)).length; return `<button class="tag" data-act="tag-go" data-tag="${esc(t)}" aria-label="Xem các truyện thể loại ${esc(t)}">${esc(t)}${n > 1 ? `<small>${n}</small>` : ''}</button>`; }).join('')}</div>` : ''}
-    ${s.description ? `<div class="desc" data-desc>${esc(s.description)}</div><button class="more" data-act="more">Xem thêm</button>` : ''}
+    ${s.description ? `<div class="desc" data-desc data-act="more">${esc(s.description)}</div><button class="more" data-act="more">Xem thêm</button>` : ''}
     ${s.chapters.length ? `<button class="btn primary go" data-act="read" data-cid="${esc(cur || s.chapters[0].id)}">${icon('book')}${p ? `Đọc tiếp · Chương ${p.i + 1}` : 'Bắt đầu đọc'}</button>` : ''}
     <div class="sec"><span>Mục lục</span><span>${num(s.chapters.length)} chương</span></div>
     <div class="chapters">${s.chapters.map((c, i) => `<button class="ch${c.id === cur ? ' cur' : p && i < p.i ? ' done' : ''}" data-act="read" data-cid="${esc(c.id)}"><span class="n">${i + 1}</span><span class="ct">${esc(c.title)}</span><span class="w">${num(c.words)}</span></button>`).join('') || '<div class="ch">Truyện chưa có chương nào.</div>'}</div>
     <div class="del-zone"><button class="btn danger block" data-act="del-story">${icon('trash')}Xoá truyện khỏi điện thoại</button><small>Chỉ xoá trên điện thoại này, truyện trên máy tính vẫn còn</small></div></div>`;
   const d = $app.querySelector('[data-desc]');
-  if (d && d.scrollHeight <= d.clientHeight + 4) { d.classList.add('open'); $app.querySelector('[data-act=more]')?.remove(); }
+  if (d && d.scrollHeight <= d.clientHeight + 4) { d.classList.add('open', 'full'); d.removeAttribute('data-act'); $app.querySelector('button.more')?.remove(); }
   if (S.scrollTo != null) { scrollTo(0, S.scrollTo); S.scrollTo = null; } else scrollTo(0, 0);
 }
 
@@ -1365,7 +1429,18 @@ document.addEventListener('click', e => {
   else if (a === 'tags') { S.tagq = ''; tagSheet(); }
   else if (a === 'tag-letter') document.querySelector(`.sheet [data-group="${t.dataset.l}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   else if (a === 'story') { S.listY = scrollY; go({ view: 'story', sid: t.dataset.id }); }
-  else if (a === 'more') { $app.querySelector('[data-desc]')?.classList.add('open'); t.remove(); }
+  else if (a === 'more') {
+    // bấm vào mô tả hoặc nút Xem thêm: mở hết; bấm lần nữa thì thu gọn (đang bôi chọn chữ thì thôi)
+    const d = $app.querySelector('[data-desc]');
+    if (!d || d.classList.contains('full') || (t === d && String(getSelection ? getSelection() : ''))) return;
+    const open = !d.classList.contains('open');
+    d.classList.toggle('open', open);
+    const b = $app.querySelector('button.more'); if (b) b.textContent = open ? 'Thu gọn' : 'Xem thêm';
+    if (!open && d.getBoundingClientRect().top < 0) d.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  else if (a === 'cover') coverSheet();
+  else if (a === 'cover-pick') { closeSheet(); $coverFile.click(); }
+  else if (a === 'cover-reset') resetCover();
   else if (a === 'read') { closeSheet(); if (t.dataset.fresh || S.view === 'story') S.restore = t.dataset.cid === S.pos.get(S.sid)?.chapter; go({ view: 'read', sid: S.sid, cid: t.dataset.cid }, S.view === 'read'); } // đổi chương trong lúc đọc: nút quay lại vẫn về trang truyện
   else if (a === 'go') { const s = story(S.sid), i = s.chapters.findIndex(c => c.id === S.cid) + Number(t.dataset.step); if (s.chapters[i]) { savePos(true); S.restore = false; go({ view: 'read', sid: S.sid, cid: s.chapters[i].id }, true); } }
   else if (a === 'toc') toc();
