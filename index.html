@@ -90,6 +90,13 @@
   .chip.more svg { width: 15px; height: 15px; }
   .chip.more.on { color: var(--on-accent); border-color: var(--accent); } /* đang lọc: chữ trắng trên nền màu nhấn (trước bị trùng màu nền) */
   .chip.more.on svg { stroke: var(--on-accent); }
+  /* Ô tìm + hàng thể loại: lướt xuống thì trôi đi, lướt lên thì nổi lại ở mép trên để dò thể loại */
+  .lhead { position: relative; z-index: 7; }
+  .lhead.float { position: fixed; top: 0; left: 0; right: 0; padding: calc(var(--safe-t) + 8px) 16px 0; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 6px 18px rgb(0 0 0 / .08); transform: translateY(-105%); transition: transform .22s ease; }
+  .lhead.float.show { transform: none; }
+  .lhead.float > * { max-width: 688px; margin-left: auto; margin-right: auto; }
+  .lhead.float .chips { margin-bottom: 10px; }
+  .ib.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); margin: -4px 2px 12px; }
   .filter-bar b { color: var(--text); }
   .filter-bar button { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 4px 2px; font-size: 13.5px; }
@@ -186,7 +193,7 @@
   .cover-prev .cover { width: 72px; font-size: 28px; }
   .cover-acts { display: grid; grid-gap: 8px; }
   .desc:not(.open)::after { content: ""; position: absolute; top: auto; right: 0; bottom: 0; left: 0; height: 2.6em; background: linear-gradient(transparent, var(--card)); }
-  .more { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 4px 2px 10px; font-size: 14px; }
+  .more:not(.chip) { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 4px 2px 10px; font-size: 14px; } /* không dính vào chip “Thể loại” (trước làm chữ lệch lên) */
   .go { width: 100%; margin: 6px 0 18px; }
   .sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; margin: 4px 4px 8px; display: flex; justify-content: space-between; }
   .chapters { border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; }
@@ -383,7 +390,8 @@
   <symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+  <symbol id="i-newest" viewBox="0 0 24 24"><path d="M3 6h9M3 12h6M3 18h3"/><path d="M17 4v16"/><path d="m13 16 4 4 4-4"/></symbol>
+  <symbol id="i-copy"viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
 </svg>
 <div id="app"></div>
 <input type="file" id="file" hidden>
@@ -392,7 +400,7 @@
 'use strict';
 /* Đọc truyện: web app chỉ đọc. Truyện nằm trong máy (IndexedDB), nhập từ file .wmkho xuất ở app TienIchWM (📱 Xuất kho).
    Nhập kho: so với tủ sách đang có, hiện truyện mới / có bản mới hơn / trùng y hệt để chọn rồi mới lưu (một giao dịch: lỗi giữa chừng thì không đổi gì), chỗ đang đọc vẫn giữ. */
-const APP_VERSION = '3.1 · 29/11/2026';
+const APP_VERSION = '3.2 · 03/12/2026';
 const FORMAT = 'TienIchWM-kho';
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -402,7 +410,7 @@ const icon = (n, cls = 'i') => `<svg class="${cls}"><use href="#i-${n}"/></svg>`
 
 /* ===== Cài đặt: lưu trong IndexedDB (chính) + localStorage (để mở app là có màu ngay) ===== */
 const DEFAULTS = { theme: 'auto', accent: 'terra', font: 'serif', fs: 19, lh: 1.75, ps: 0.8, pad: 'medium', justify: false, indent: false,
-  autoHide: true, keepAwake: false, tapScroll: false, sort: 'recent', layout: 'list', hint: true, showDesc: true, showTags: true, tagAll: true };
+  autoHide: true, keepAwake: false, tapScroll: false, sort: 'recent', layout: 'list', hint: true, showDesc: true, showTags: true, tagAll: true, newest: false };
 const THEMES = [['auto', 'Tự động', '#f6f1e7', '#16151a'], ['paper', 'Giấy', '#fbf6ec'], ['light', 'Sáng', '#ffffff'], ['sepia', 'Nâu', '#f1e5cc'], ['dark', 'Tối', '#18171c'], ['black', 'Đen', '#000000']];
 const ACCENTS = [['terra', 'Đất nung', '#b5543c'], ['rose', 'Hồng', '#c2416b'], ['blue', 'Xanh dương', '#2f6fd1'], ['green', 'Xanh lá', '#2e8a57'], ['purple', 'Tím', '#7b4fc9'], ['gray', 'Xám', '#5d6470']];
 const FONTS = { serif: ['Có chân', 'ui-serif, "New York", "Noto Serif", "Times New Roman", serif'], sans: ['Không chân', '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif'], rounded: ['Tròn', 'ui-rounded, "SF Pro Rounded", -apple-system, "Segoe UI", sans-serif'] };
@@ -911,7 +919,9 @@ function listView(partial) {
   const favMode = S.view === 'favs';
   const base = favMode ? S.stories.filter(s => S.favs.has(s.id)) : S.stories;
   const n = base.length;
-  const head = sub => `<div class="top"><h1>${favMode ? 'Yêu thích' : 'Tủ sách'}${sub ? `<small>${sub}</small>` : ''}</h1>${favMode ? '' : `<button class="ib" data-act="import" aria-label="Nhập kho mới">${icon('import')}</button>`}</div>`;
+  // Nút “Mới nhất”: bấm thì xếp truyện mới thêm / mới cập nhật trong kho lên đầu, bấm lần nữa về cách xếp cũ
+  const newestBtn = n ? `<button class="ib${prefs.newest ? ' on' : ''}" data-act="newest" aria-pressed="${prefs.newest}" aria-label="${prefs.newest ? 'Đang xếp mới nhất trước · bấm để về cách xếp cũ' : 'Xếp truyện mới nhất lên đầu'}">${icon('newest')}</button>` : '';
+  const head = sub => `<div class="top"><h1>${favMode ? 'Yêu thích' : 'Tủ sách'}${sub ? `<small>${sub}</small>` : ''}</h1>${newestBtn}${favMode ? '' : `<button class="ib" data-act="import" aria-label="Nhập kho mới">${icon('import')}</button>`}</div>`;
   if (!n) {
     $app.innerHTML = favMode
       ? `<div class="wrap">${head('')}<div class="empty fav-empty"><div class="big">${icon('heart')}</div><h2>Chưa có truyện yêu thích</h2>
@@ -933,7 +943,8 @@ function listView(partial) {
   // nhớ bộ lọc thể loại trong lịch sử: mở truyện rồi quay lại vẫn đúng danh sách đang lọc
   try { if (history.state?.view === S.view || !history.state) history.replaceState({ ...(history.state || {}), view: S.view, tags: [...S.tags] }, ''); } catch {}
   const rows = shown(base);
-  if (prefs.sort === 'recent') rows.sort((a, b) => (S.pos.get(b.id)?.at || 0) - (S.pos.get(a.id)?.at || 0) || a.order - b.order);
+  if (prefs.newest) rows.sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')) || a.order - b.order); // ngày giờ dạng yyyy-MM-ddTHH:mm:ss
+  else if (prefs.sort === 'recent') rows.sort((a, b) => (S.pos.get(b.id)?.at || 0) - (S.pos.get(a.id)?.at || 0) || a.order - b.order);
   else if (prefs.sort === 'az') rows.sort((a, b) => a.title.localeCompare(b.title, 'vi'));
   const words = s => wordsOf(s.chapters);
   const heart = s => S.favs.has(s.id) ? `<span class="heart" aria-label="Yêu thích">${icon('heart')}</span>` : '';
@@ -951,24 +962,47 @@ function listView(partial) {
   // Hàng thể loại: các thể loại nhiều truyện nhất + thể loại đang chọn, nút mở bảng chọn đầy đủ
   const top = [...all].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'vi')).slice(0, 8);
   for (const t of S.tags) if (!top.some(x => x.name === t)) top.push(all.find(x => x.name === t));
-  const body = `${all.length ? `<div class="chips" data-chips><button class="chip${S.tags.length ? '' : ' on'}" data-act="tag-clear">Tất cả</button>${top.map(t => `<button class="chip${S.tags.includes(t.name) ? ' on' : ''}" data-act="tag" data-tag="${esc(t.name)}">${esc(t.name)}<small>${t.n}</small></button>`).join('')}<button class="chip more${S.tags.length ? ' on' : ''}" data-act="tags">${icon('filter')}Thể loại${S.tags.length ? ` (${S.tags.length})` : ''}</button></div>` : ''}
-    ${S.tags.length || S.q.trim() ? `<div class="filter-bar"><span><b>${num(rows.length)}</b> truyện khớp${S.tags.length > 1 ? ` · ${prefs.tagAll ? 'có đủ' : 'có một trong'} ${S.tags.length} thể loại` : ''}</span>${S.tags.length ? '<button data-act="tag-clear">Bỏ lọc thể loại</button>' : ''}</div>` : ''}
+  const chips = `${all.length ? `<div class="chips" data-chips><button class="chip${S.tags.length ? '' : ' on'}" data-act="tag-clear">Tất cả</button>${top.map(t => `<button class="chip${S.tags.includes(t.name) ? ' on' : ''}" data-act="tag" data-tag="${esc(t.name)}">${esc(t.name)}<small>${t.n}</small></button>`).join('')}<button class="chip more${S.tags.length ? ' on' : ''}" data-act="tags">${icon('filter')}Thể loại${S.tags.length ? ` (${S.tags.length})` : ''}</button></div>` : ''}`;
+  const body = `${S.tags.length || S.q.trim() ? `<div class="filter-bar"><span><b>${num(rows.length)}</b> truyện khớp${S.tags.length > 1 ? ` · ${prefs.tagAll ? 'có đủ' : 'có một trong'} ${S.tags.length} thể loại` : ''}</span>${S.tags.length ? '<button data-act="tag-clear">Bỏ lọc thể loại</button>' : ''}</div>` : ''}
     ${rows.length ? cards : '<div class="empty"><p>Không có truyện nào khớp.</p></div>'}`;
-  const old = $app.querySelector(`[data-lv="${S.view}"]`);
-  if (partial && old) {
+  const old = $app.querySelector(`[data-lv="${S.view}"]`), box = $app.querySelector('[data-chipbox]');
+  if (partial && old && box) {
     const chipX = $app.querySelector('[data-chips]')?.scrollLeft || 0, y = scrollY;
+    box.innerHTML = chips;
     old.innerHTML = body;
     const ch = $app.querySelector('[data-chips]'); if (ch) ch.scrollLeft = chipX;
+    fitHeadSlot();
     scrollTo(0, Math.min(y, maxY()));
     return;
   }
-  $app.innerHTML = `<div class="wrap">${head(`${num(n)} truyện · ${num(base.reduce((a, s) => a + words(s), 0))} từ`)}${favMode ? '' : hintHtml()}
-    <div class="tools"><label class="search">${icon('search')}<input type="search" placeholder="Tìm tên truyện, tác giả, thể loại…" value="${esc(S.q)}" data-q aria-label="Tìm truyện" enterkeyhint="search"></label>
+  $app.innerHTML = `<div class="wrap">${head(`${num(n)} truyện · ${num(base.reduce((a, s) => a + words(s), 0))} từ${prefs.newest ? ' · mới nhất trước' : ''}`)}${favMode ? '' : hintHtml()}
+    <div data-lslot><div class="lhead" data-lhead><div class="tools"><label class="search">${icon('search')}<input type="search" placeholder="Tìm tên truyện, tác giả, thể loại…" value="${esc(S.q)}" data-q aria-label="Tìm truyện" enterkeyhint="search"></label>
       <button class="ib" data-act="layout" aria-label="${prefs.layout === 'grid' ? 'Xem dạng danh sách' : 'Xem dạng lưới'}">${icon(prefs.layout === 'grid' ? 'rows' : 'grid')}</button></div>
+      <div data-chipbox>${chips}</div></div></div>
     <div data-lv="${S.view}">${body}</div></div>`;
+  headY = -1; fitHeadSlot();
   // thể loại đang chọn nằm khuất bên phải thì cuộn hàng thể loại tới đó
   const on = $app.querySelector('[data-chips] .chip.on[data-tag]');
   if (on) { const ch = on.parentElement; ch.scrollLeft = Math.max(0, on.offsetLeft - ch.clientWidth / 2 + on.offsetWidth / 2); }
+}
+/* Ô tìm + hàng thể loại: lướt xuống thì trôi đi như cũ, lướt lên thì nổi lại ở mép trên (ở cuối danh sách vẫn dò thể loại được) */
+let headY = -1; // chỗ cuộn lần trước, -1 = vừa vẽ lại
+function fitHeadSlot() {
+  // giữ chỗ bằng chiều cao ô tìm + thể loại, để lúc nó nổi lên danh sách không bị giật
+  const slot = $app.querySelector('[data-lslot]'), h = slot && slot.firstElementChild;
+  if (h && !h.classList.contains('float')) slot.style.height = h.offsetHeight + 'px';
+}
+function updateHead() {
+  const slot = $app.querySelector('[data-lslot]'), h = slot && slot.firstElementChild;
+  if (!h) return;
+  const y = scrollY, top = slot.getBoundingClientRect().top + y, float = h.classList.contains('float');
+  const up = headY >= 0 && y < headY - 6, down = headY >= 0 && y > headY + 6;
+  if (headY < 0 || up || down) headY = y;
+  if (y <= top) { if (float) h.classList.remove('float', 'show'); return; } // về tới chỗ gốc: nằm lại trong trang
+  if (y < top + slot.offsetHeight) { if (float && !h.classList.contains('show')) h.classList.remove('float'); return; } // còn thấy một phần ở chỗ gốc
+  if (!float) h.classList.add('float');
+  if (up) h.classList.add('show');
+  else if (down) h.classList.remove('show');
 }
 const isListView = () => S.view === 'list' || S.view === 'favs';
 function tagCounts(base = S.view === 'favs' ? S.stories.filter(s => S.favs.has(s.id)) : S.stories) {
@@ -1060,7 +1094,8 @@ async function readView() {
     <article class="page" data-page><h2>${esc(c.title)}</h2>${paragraphs(text, images) || '<p class="miss">Chương này không có chữ.</p>'}</article>
     <div class="endnav">${last ? '<div class="fin">— Hết chương cuối —</div>' : ''}
       <div class="row2"><button class="btn" data-act="go" data-step="-1"${i === 0 ? ' disabled' : ''}>${icon('back')}Chương trước</button><button class="btn${last ? '' : ' primary'}" data-act="go" data-step="1"${last ? ' disabled' : ''}>Chương sau${icon('next')}</button></div>
-      <button class="btn" data-act="toc">${icon('list')}Mục lục</button></div>
+      <button class="btn" data-act="toc">${icon('list')}Mục lục</button>
+      <button class="btn" data-act="back">${icon('x')}Thoát · về trang truyện</button></div>
     <div class="prog"><i data-prog></i></div>`;
   const p = S.pos.get(s.id);
   const offset = S.restore === false ? 0 : p && p.chapter === c.id ? p.offset || 0 : 0;
@@ -1090,6 +1125,7 @@ function savePos(now) {
   if (now) write(); else saveTimer = setTimeout(write, 400);
 }
 addEventListener('scroll', () => {
+  if (isListView()) { updateHead(); return; }
   if (S.view !== 'read') return;
   updateProg();
   const bar = document.querySelector('[data-rtop]');
@@ -1399,6 +1435,7 @@ document.addEventListener('click', e => {
   else if (a === 'reset-pos') resetPos();
   else if (a === 'reset-prefs') { if (confirm('Đưa mọi cài đặt (chủ đề, phông chữ, cỡ chữ…) về mặc định?')) { prefs = { ...DEFAULTS }; savePrefs(); refreshSettingsUi(); toast('Đã khôi phục cài đặt mặc định'); } }
   else if (a === 'hint-x') { prefs.hint = false; savePrefs(); t.closest('.hint')?.remove(); }
+  else if (a === 'newest') { prefs.newest = !prefs.newest; savePrefs(); listView(); scrollTo(0, 0); toast(prefs.newest ? 'Xếp truyện mới nhất lên đầu' : 'Về cách xếp như cũ'); }
   else if (a === 'layout') { prefs.layout = prefs.layout === 'grid' ? 'list' : 'grid'; savePrefs(); const y = scrollY; listView(); scrollTo(0, Math.min(y, maxY())); }
   else if (a === 'tag') { const k = t.dataset.tag; S.tags = S.tags.includes(k) ? S.tags.filter(x => x !== k) : [...S.tags, k]; listView(true); refreshTagSheet(); } // chỉ vẽ lại danh sách: giữ chỗ cuộn trang + hàng thể loại
   else if (a === 'tag-clear') { S.tags = []; listView(true); refreshTagSheet(); }
@@ -1469,6 +1506,41 @@ document.addEventListener('change', e => {
   if (t.matches('[data-drop]') && pending) { pending.drop = t.checked; refreshImportSheet(); }
   if (t.matches('input[type=range][data-set]') && S.view === 'read') { const r = ratio(); requestAnimationFrame(() => scrollTo(0, r * maxY())); }
 });
+
+/* ===== Trang truyện: vuốt ngang (sang trái hay sang phải đều được) để quay lại danh sách vừa xem =====
+   Bỏ qua chạm sát mép màn hình: trong Safari đó là cử chỉ lùi / tiến của trình duyệt, tránh lùi hai lần */
+let swipe = null;
+document.addEventListener('touchstart', e => {
+  swipe = null;
+  if (S.view !== 'story' || e.touches.length !== 1 || document.querySelector('.sheet')) return;
+  const t = e.touches[0];
+  if (t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest('input, textarea')) return;
+  swipe = { x: t.clientX, y: t.clientY, dx: 0, on: false, el: $app.querySelector('.wrap') };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!swipe || !swipe.el) return;
+  const t = e.touches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+  if (!swipe.on) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) { swipe = null; return; } // đang cuộn dọc
+    if (Math.abs(dx) < 16 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swipe.on = true; swipe.el.style.transition = 'none';
+  }
+  swipe.dx = dx;
+  swipe.el.style.transform = `translateX(${Math.round(dx)}px)`;
+  swipe.el.style.opacity = String(1 - Math.min(0.5, Math.abs(dx) / innerWidth * 0.8));
+  if (e.cancelable) e.preventDefault(); // đang vuốt ngang: không cho trang cuộn theo
+}, { passive: false });
+const swipeEnd = e => {
+  const s = swipe; swipe = null;
+  if (!s || !s.on) return;
+  if (e.type === 'touchend' && Math.abs(s.dx) > Math.min(110, innerWidth * 0.28)) {
+    s.el.style.transition = 'transform .15s ease-out, opacity .15s';
+    s.el.style.transform = `translateX(${s.dx > 0 ? innerWidth : -innerWidth}px)`; s.el.style.opacity = '0';
+    setTimeout(() => { if (S.view === 'story') history.back(); }, 140);
+  } else { s.el.style.transition = 'transform .2s ease, opacity .2s'; s.el.style.transform = ''; s.el.style.opacity = ''; } // vuốt chưa đủ xa: trả về chỗ cũ
+};
+document.addEventListener('touchend', swipeEnd);
+document.addEventListener('touchcancel', swipeEnd);
 
 /* ===== Điều hướng: dùng lịch sử trình duyệt để vuốt / nút quay lại hoạt động ===== */
 function hashOf(st) {
