@@ -91,11 +91,11 @@
   .chip.more.on { color: var(--on-accent); border-color: var(--accent); } /* đang lọc: chữ trắng trên nền màu nhấn (trước bị trùng màu nền) */
   .chip.more.on svg { stroke: var(--on-accent); }
   /* Ô tìm + hàng thể loại: lướt xuống thì trôi đi, lướt lên thì nổi lại ở mép trên để dò thể loại */
-  .lhead { position: relative; z-index: 7; }
-  .lhead.float { position: fixed; top: 0; left: 0; right: 0; padding: calc(var(--safe-t) + 8px) 16px 0; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 6px 18px rgb(0 0 0 / .08); transform: translateY(-105%); transition: transform .22s ease; }
+  .lhead { position: relative; z-index: 7; padding-bottom: 16px; } /* khoảng cách từ hàng thể loại xuống danh sách */
+  .lhead .chips { margin-bottom: 0; }
+  .lhead.float { position: fixed; top: 0; left: 0; right: 0; padding: calc(var(--safe-t) + 8px) 16px 10px; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 6px 18px rgb(0 0 0 / .08); transform: translateY(-105%); transition: transform .22s ease; }
   .lhead.float.show { transform: none; }
   .lhead.float > * { max-width: 688px; margin-left: auto; margin-right: auto; }
-  .lhead.float .chips { margin-bottom: 10px; }
   .ib.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); margin: -4px 2px 12px; }
   .filter-bar b { color: var(--text); }
@@ -400,7 +400,7 @@
 'use strict';
 /* Đọc truyện: web app chỉ đọc. Truyện nằm trong máy (IndexedDB), nhập từ file .wmkho xuất ở app TienIchWM (📱 Xuất kho).
    Nhập kho: so với tủ sách đang có, hiện truyện mới / có bản mới hơn / trùng y hệt để chọn rồi mới lưu (một giao dịch: lỗi giữa chừng thì không đổi gì), chỗ đang đọc vẫn giữ. */
-const APP_VERSION = '3.2 · 03/12/2026';
+const APP_VERSION = '3.2.1 · 03/12/2026';
 const FORMAT = 'TienIchWM-kho';
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -479,6 +479,7 @@ const S = { stories: [], pos: new Map(), meta: null, view: 'list', sid: null, ci
 // So khớp không dấu: “dam my” tìm được “Đam mỹ”
 const plain = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 async function load() {
+  dataRev++;
   const [stories, pos, meta, saved, favs, drafts] = await Promise.all([all('stories'), all('pos'), get('meta', 'info'), get('meta', 'prefs'), get('meta', 'favs'), all('drafts')]);
   S.stories = stories.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   S.favs = new Set((Array.isArray(favs) ? favs : []).filter(id => stories.some(s => s.id === id)));
@@ -799,6 +800,7 @@ async function resetPos() {
 
 async function saveFavs() { await put('meta', [...S.favs], 'favs'); }
 async function toggleFav(id) {
+  dataRev++;
   const on = !S.favs.has(id);
   if (on) S.favs.add(id); else S.favs.delete(id);
   try { await saveFavs(); } catch {}
@@ -842,7 +844,7 @@ async function setCover(file) {
     const next = Object.assign({}, s, { cover: url, coverOwn: true, coverOrig: s.coverOwn ? (s.coverOrig || null) : (s.cover || null) });
     await put('stories', next);
     Object.assign(s, next);
-    hideBusy(); S.scrollTo = scrollY; render(); toast('✓ Đã đổi ảnh bìa');
+    dataRev++; hideBusy(); S.scrollTo = scrollY; render(); toast('✓ Đã đổi ảnh bìa');
   } catch (e) {
     hideBusy();
     toast(e && e.name === 'QuotaExceededError' ? 'Điện thoại hết chỗ lưu, chưa đổi được bìa' : (e && e.message) || 'Không đổi được ảnh bìa', true);
@@ -856,7 +858,7 @@ async function resetCover() {
   delete next.coverOwn; delete next.coverOrig;
   try { await put('stories', next); } catch (e) { toast('Không lưu được, thử lại nhé', true); return; }
   delete s.coverOwn; delete s.coverOrig; s.cover = next.cover;
-  S.scrollTo = scrollY; render(); toast('Đã về bìa gốc');
+  dataRev++; S.scrollTo = scrollY; render(); toast('Đã về bìa gốc');
 }
 $coverFile.addEventListener('change', () => { const f = $coverFile.files[0]; $coverFile.value = ''; if (f) setCover(f); });
 
@@ -915,7 +917,18 @@ function hintHtml() {
 
 // Tủ sách (view 'list') và Yêu thích (view 'favs') dùng chung một màn hình danh sách.
 // partial = true: chỉ vẽ lại phần thể loại + danh sách, giữ nguyên ô tìm kiếm, chỗ cuộn trang và chỗ cuộn hàng thể loại
+/* Mở một truyện thì cất nguyên trang danh sách; quay lại (nút hoặc vuốt) mà dữ liệu chưa đổi thì gắn lại luôn, khỏi vẽ lại cả danh sách */
+let listCache = null, dataRev = 0; // dataRev tăng mỗi khi truyện / yêu thích / chỗ đọc thay đổi
+const listKey = () => [S.view, dataRev, S.tags.join('\n'), S.q, JSON.stringify(prefs), S.favs.size].join('|');
 function listView(partial) {
+  if (!partial && listCache && listCache.key === listKey()) {
+    const el = listCache.el; listCache = null;
+    $app.innerHTML = ''; $app.appendChild(el);
+    el.querySelector('[data-lhead]')?.classList.remove('float', 'show');
+    headY = -1;
+    return;
+  }
+  if (!partial) listCache = null;
   const favMode = S.view === 'favs';
   const base = favMode ? S.stories.filter(s => S.favs.has(s.id)) : S.stories;
   const n = base.length;
@@ -1095,7 +1108,7 @@ async function readView() {
     <div class="endnav">${last ? '<div class="fin">— Hết chương cuối —</div>' : ''}
       <div class="row2"><button class="btn" data-act="go" data-step="-1"${i === 0 ? ' disabled' : ''}>${icon('back')}Chương trước</button><button class="btn${last ? '' : ' primary'}" data-act="go" data-step="1"${last ? ' disabled' : ''}>Chương sau${icon('next')}</button></div>
       <button class="btn" data-act="toc">${icon('list')}Mục lục</button>
-      <button class="btn" data-act="back">${icon('x')}Thoát · về trang truyện</button></div>
+      <button class="btn" data-act="back">${icon('back')}Quay lại</button></div>
     <div class="prog"><i data-prog></i></div>`;
   const p = S.pos.get(s.id);
   const offset = S.restore === false ? 0 : p && p.chapter === c.id ? p.offset || 0 : 0;
@@ -1121,6 +1134,7 @@ function savePos(now) {
     const p = { id: S.sid, chapter: S.cid, offset: Math.round(ratio() * 10000) / 10000, at: Date.now() };
     S.pos.set(p.id, p);
     put('pos', p).catch(() => {});
+    dataRev++;
   };
   if (now) write(); else saveTimer = setTimeout(write, 400);
 }
@@ -1465,7 +1479,7 @@ document.addEventListener('click', e => {
   else if (a === 'tag-go') { S.tags = [t.dataset.tag]; S.q = ''; S.listY = 0; go({ view: 'list' }); scrollTo(0, 0); } // bấm thể loại trong trang truyện: danh sách truyện cùng thể loại, nút quay lại về truyện
   else if (a === 'tags') { S.tagq = ''; tagSheet(); }
   else if (a === 'tag-letter') document.querySelector(`.sheet [data-group="${t.dataset.l}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  else if (a === 'story') { S.listY = scrollY; go({ view: 'story', sid: t.dataset.id }); }
+  else if (a === 'story') { S.listY = scrollY; listCache = { el: $app.firstElementChild, key: listKey() }; go({ view: 'story', sid: t.dataset.id }); }
   else if (a === 'more') {
     // bấm vào mô tả hoặc nút Xem thêm: mở hết; bấm lần nữa thì thu gọn (đang bôi chọn chữ thì thôi)
     const d = $app.querySelector('[data-desc]');
@@ -1517,27 +1531,30 @@ document.addEventListener('touchstart', e => {
   if (t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest('input, textarea')) return;
   swipe = { x: t.clientX, y: t.clientY, dx: 0, on: false, el: $app.querySelector('.wrap') };
 }, { passive: true });
+// Trang chỉ dịch chuyển (translate3d, mỗi khung hình một lần) để máy vẽ bằng GPU, không vẽ lại nội dung khi kéo
+const swipeDraw = () => { const s = swipe; if (!s) return; s.raf = 0; s.el.style.transform = `translate3d(${Math.round(s.dx)}px,0,0)`; };
 document.addEventListener('touchmove', e => {
   if (!swipe || !swipe.el) return;
   const t = e.touches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
   if (!swipe.on) {
     if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) { swipe = null; return; } // đang cuộn dọc
     if (Math.abs(dx) < 16 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    swipe.on = true; swipe.el.style.transition = 'none';
+    swipe.on = true; swipe.x += dx > 0 ? 16 : -16; // bắt đầu từ chỗ nhận ra là vuốt ngang: trang không giật một đoạn
+    swipe.el.style.transition = 'none'; swipe.el.style.willChange = 'transform';
   }
-  swipe.dx = dx;
-  swipe.el.style.transform = `translateX(${Math.round(dx)}px)`;
-  swipe.el.style.opacity = String(1 - Math.min(0.5, Math.abs(dx) / innerWidth * 0.8));
+  swipe.dx = t.clientX - swipe.x;
+  if (!swipe.raf) swipe.raf = requestAnimationFrame(swipeDraw);
   if (e.cancelable) e.preventDefault(); // đang vuốt ngang: không cho trang cuộn theo
 }, { passive: false });
 const swipeEnd = e => {
   const s = swipe; swipe = null;
   if (!s || !s.on) return;
-  if (e.type === 'touchend' && Math.abs(s.dx) > Math.min(110, innerWidth * 0.28)) {
-    s.el.style.transition = 'transform .15s ease-out, opacity .15s';
-    s.el.style.transform = `translateX(${s.dx > 0 ? innerWidth : -innerWidth}px)`; s.el.style.opacity = '0';
-    setTimeout(() => { if (S.view === 'story') history.back(); }, 140);
-  } else { s.el.style.transition = 'transform .2s ease, opacity .2s'; s.el.style.transform = ''; s.el.style.opacity = ''; } // vuốt chưa đủ xa: trả về chỗ cũ
+  if (s.raf) cancelAnimationFrame(s.raf);
+  if (e.type === 'touchend' && Math.abs(s.dx) > Math.min(90, innerWidth * 0.24)) {
+    s.el.style.transition = 'transform .12s ease-out, opacity .12s ease-out';
+    s.el.style.transform = `translate3d(${s.dx > 0 ? innerWidth : -innerWidth}px,0,0)`; s.el.style.opacity = '0';
+    setTimeout(() => { if (S.view === 'story') history.back(); }, 110); // danh sách lấy lại từ bộ nhớ (listCache), hiện ngay
+  } else { s.el.style.transition = 'transform .2s ease'; s.el.style.transform = ''; setTimeout(() => { s.el.style.willChange = ''; }, 220); } // vuốt chưa đủ xa: trả về chỗ cũ
 };
 document.addEventListener('touchend', swipeEnd);
 document.addEventListener('touchcancel', swipeEnd);
