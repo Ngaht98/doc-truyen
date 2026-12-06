@@ -364,6 +364,26 @@
     @media (min-width: 560px) { .tile .cover { height: calc((min(100vw, 720px) - 68px) * .375); } }
     .sw i { height: 46px; }
   }
+
+  /* ===== Mục ẩn: ổ khoá nhỏ ở đầu Tủ sách, ô mật khẩu ===== */
+  .ib.lk { width: 34px; height: 34px; border-color: transparent; background: none; color: var(--muted); opacity: .5; }
+  .ib.lk svg.i { width: 18px; height: 18px; }
+  .ib.lk.open { opacity: 1; color: var(--accent); }
+  .pw-box { display: grid; gap: 10px; }
+  .pw-box input { width: 100%; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 12px; padding: 12px; font: 17px/1.4 var(--font); text-align: center; -webkit-appearance: none; appearance: none; }
+  .pw-box input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .pw-box .row2 { display: flex; gap: 10px; }
+  .pw-box .row2 .btn { flex: 1; }
+  .pw-err { color: #d14343; font-size: 13.5px; text-align: center; min-height: 18px; }
+
+  /* ===== Đọc truyện tranh: ảnh trang xếp liền nhau, giữ sẵn chỗ theo cỡ ảnh để nhớ đúng chỗ đang đọc ===== */
+  .comic { max-width: 900px; margin: 0 auto; padding-top: calc(var(--safe-t) + 58px); }
+  .comic h2 { font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; margin: 4px 14px 10px; line-height: 1.35; }
+  .cp { position: relative; width: 100%; background: var(--card); }
+  .cp::before { content: ''; display: block; padding-top: var(--r, 141%); }
+  .cp img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+  .comic .miss { font-size: 13px; color: var(--muted); text-align: center; padding: 30px 16px; }
+  .comic + .endnav { padding-top: 18px; }
 </style>
 </head>
 <body>
@@ -391,7 +411,9 @@
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></symbol>
   <symbol id="i-newest" viewBox="0 0 24 24"><path d="M3 6h9M3 12h6M3 18h3"/><path d="M17 4v16"/><path d="m13 16 4 4 4-4"/></symbol>
-  <symbol id="i-copy"viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
 </svg>
 <div id="app"></div>
 <input type="file" id="file" hidden>
@@ -399,8 +421,10 @@
 <script>
 'use strict';
 /* Đọc truyện: web app chỉ đọc. Truyện nằm trong máy (IndexedDB), nhập từ file .wmkho xuất ở app TienIchWM (📱 Xuất kho).
+   Truyện chữ và truyện tranh (file .wmkho dạng .zip, ảnh từng trang lưu riêng trong IndexedDB “pages”).
+   Mục ẩn: truyện có hidden = true chỉ hiện sau khi nhập mật khẩu (mặc định 210), rời app quá 1 phút thì tự khoá lại.
    Nhập kho: so với tủ sách đang có, hiện truyện mới / có bản mới hơn / trùng y hệt để chọn rồi mới lưu (một giao dịch: lỗi giữa chừng thì không đổi gì), chỗ đang đọc vẫn giữ. */
-const APP_VERSION = '3.2.1 · 03/12/2026';
+const APP_VERSION = '3.3.0 · 06/12/2026';
 const FORMAT = 'TienIchWM-kho';
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -458,11 +482,11 @@ let dbp = null;
 function db() {
   if (dbp) return dbp;
   return dbp = new Promise((ok, bad) => {
-    const r = indexedDB.open('doc-truyen', 2); // bản 2: thêm “drafts” (bản nháp viết trên điện thoại)
+    const r = indexedDB.open('doc-truyen', 3); // bản 2: thêm “drafts” (bản nháp viết trên điện thoại), bản 3: “pages” (ảnh trang truyện tranh)
     r.onupgradeneeded = () => {
       const d = r.result;
       for (const [n, k] of [['stories', 'id'], ['pos', 'id'], ['drafts', 'id']]) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k });
-      for (const n of ['texts', 'images', 'meta']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n);
+      for (const n of ['texts', 'images', 'meta', 'pages']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n);
     };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => bad(r.error || new Error('Không mở được bộ nhớ trình duyệt'));
@@ -475,7 +499,7 @@ async function put(store, value, key) { const d = await db(); const tx = d.trans
 const done = tx => new Promise((ok, bad) => { tx.oncomplete = () => ok(); tx.onerror = () => bad(tx.error); tx.onabort = () => bad(tx.error || new Error('Bị huỷ')); });
 
 /* ===== Trạng thái ===== */
-const S = { stories: [], pos: new Map(), meta: null, view: 'list', sid: null, cid: null, q: '', tags: [], tagq: '', favs: new Set(), drafts: [], did: null, chid: null };
+const S = { stories: [], pos: new Map(), meta: null, view: 'list', sid: null, cid: null, q: '', tags: [], tagq: '', favs: new Set(), drafts: [], did: null, chid: null, hid: false };
 // So khớp không dấu: “dam my” tìm được “Đam mỹ”
 const plain = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 async function load() {
@@ -488,7 +512,14 @@ async function load() {
   S.meta = meta || null;
   if (saved) { prefs = clean(saved); applyPrefs(); try { localStorage.setItem('doc-prefs', JSON.stringify(prefs)); } catch {} }
 }
-const story = id => S.stories.find(s => s.id === id);
+// Đang ở mục ẩn (S.hid) thì chỉ thấy truyện ẩn, không thì chỉ thấy truyện thường: mọi danh sách, số đếm, tìm kiếm đều đi qua pool()
+const pool = () => S.stories.filter(s => !!s.hidden === S.hid);
+const story = id => S.stories.find(s => s.id === id && !!s.hidden === S.hid);
+const isComic = s => s && s.kind === 'comic';
+const pageCount = s => s.chapters.reduce((a, c) => a + (c.pages ? c.pages.length : 0), 0);
+const sizeLine = s => isComic(s) ? `${num(s.chapters.length)} chương · ${num(pageCount(s))} trang` : `${num(s.chapters.length)} chương · ${num(wordsOf(s.chapters))} từ`;
+const key3 = (a, b, c) => a + '\n' + b + '\n' + c;
+const setRange = id => IDBKeyRange.bound(id + '\n', id + '\n\uffff');
 
 /* ===== Máy cũ (iOS dưới 14.1) chưa có gap cho flex: thêm lề cho phần tử con thay thế ===== */
 (function flexGapFallback() {
@@ -522,15 +553,19 @@ const story = id => S.stories.find(s => s.id === id);
 
 /* ===== Nhập kho ===== */
 // Giải nén gzip bằng JS thuần (máy chưa có DecompressionStream: iOS dưới 16.4). Theo cách của puff.c (zlib), chậm hơn bản có sẵn nhưng đủ dùng.
+const badKho = () => { throw new Error('File kho bị hỏng, không giải nén được'); };
 function gunzipBytes(src) {
-  const bad = () => { throw new Error('File kho bị hỏng, không giải nén được'); };
-  if (src[0] !== 0x1f || src[1] !== 0x8b || src[2] !== 8) bad();
+  if (src[0] !== 0x1f || src[1] !== 0x8b || src[2] !== 8) badKho();
   const flg = src[3];
   let pos = 10;
   if (flg & 4) pos += 2 + (src[pos] | src[pos + 1] << 8);
   if (flg & 8) { while (src[pos++]) {} }
   if (flg & 16) { while (src[pos++]) {} }
   if (flg & 2) pos += 2;
+  return inflateRaw(src, pos);
+}
+function inflateRaw(src, pos = 0) {
+  const bad = badKho;
   let bit = 0, cnt = 0, out = new Uint8Array(Math.max(1 << 16, src.length * 5)), len = 0;
   const need = n => { if (len + n > out.length) { let m = out.length * 2; while (m < len + n) m *= 2; const o = new Uint8Array(m); o.set(out.subarray(0, len)); out = o; } };
   const bits = n => {
@@ -611,8 +646,69 @@ function gunzipBytes(src) {
   }
   return out.subarray(0, len);
 }
+/* .zip: chỉ đọc mục lục ở cuối file, rồi đọc từng ảnh khi cần (file.slice), không nạp cả file vào bộ nhớ. Hỗ trợ ZIP64 (file > 4 GB, > 65.535 ảnh) */
+const u16 = (b, o) => b[o] | b[o + 1] << 8;
+const u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
+const u64 = (b, o) => u32(b, o) + u32(b, o + 4) * 4294967296;
+const bytesOf = async (file, a, b) => new Uint8Array(await new Response(file.slice(a, b)).arrayBuffer()); // file.arrayBuffer() chỉ có từ iOS 14
+async function zipIndex(file) {
+  const n = file.size, tail = await bytesOf(file, Math.max(0, n - 65600), n);
+  let e = -1;
+  for (let i = tail.length - 22; i >= 0; i--) if (u32(tail, i) === 0x06054b50) { e = i; break; }
+  if (e < 0) badKho();
+  let count = u16(tail, e + 10), cdSize = u32(tail, e + 12), cdOff = u32(tail, e + 16);
+  if (count === 0xffff || cdSize === 0xffffffff || cdOff === 0xffffffff) {
+    const l = e - 20;
+    if (l < 0 || u32(tail, l) !== 0x07064b50) badKho();
+    const at = u64(tail, l + 8), rec = await bytesOf(file, at, at + 56);
+    if (u32(rec, 0) !== 0x06064b50) badKho();
+    count = u64(rec, 32); cdSize = u64(rec, 40); cdOff = u64(rec, 48);
+  }
+  const cd = await bytesOf(file, cdOff, cdOff + cdSize), dec = new TextDecoder(), map = new Map();
+  for (let k = 0, q = 0; k < count; k++) {
+    if (q + 46 > cd.length || u32(cd, q) !== 0x02014b50) badKho();
+    const method = u16(cd, q + 10), nl = u16(cd, q + 28), xl = u16(cd, q + 30), cl = u16(cd, q + 32);
+    let csize = u32(cd, q + 20), usize = u32(cd, q + 24), off = u32(cd, q + 42);
+    const name = dec.decode(cd.subarray(q + 46, q + 46 + nl));
+    for (let x = q + 46 + nl, xe = x + xl; x + 4 <= xe; x += 4 + u16(cd, x + 2)) {
+      if (u16(cd, x) !== 1) continue; // ZIP64: cỡ / vị trí thật nằm ở đây
+      let y = x + 4;
+      if (usize === 0xffffffff) { usize = u64(cd, y); y += 8; }
+      if (csize === 0xffffffff) { csize = u64(cd, y); y += 8; }
+      if (off === 0xffffffff) off = u64(cd, y);
+    }
+    map.set(name, { method, csize, usize, off });
+    q += 46 + nl + xl + cl;
+  }
+  return map;
+}
+// Nội dung một mục trong zip (Uint8Array). Đọc luôn cả phần đầu mục cùng lúc: mỗi ảnh chỉ một lần đọc file
+async function zipRead(file, en) {
+  const extra = 600, buf = await bytesOf(file, en.off, en.off + 30 + extra + en.csize);
+  if (u32(buf, 0) !== 0x04034b50) badKho();
+  const start = 30 + u16(buf, 26) + u16(buf, 28);
+  const raw = start + en.csize <= buf.length ? buf.subarray(start, start + en.csize) : await bytesOf(file, en.off + start, en.off + start + en.csize);
+  if (en.method === 0) return raw;
+  if (en.method !== 8) badKho();
+  if (typeof DecompressionStream !== 'undefined') {
+    try { return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); } catch {} // máy chưa có deflate-raw: giải nén bằng JS
+  }
+  return inflateRaw(raw);
+}
+const IMG_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
 async function readKho(file) {
-  const buf = await new Response(file).arrayBuffer(), b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength)); // file.arrayBuffer() chỉ có từ iOS 14
+  const head = await bytesOf(file, 0, 4);
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    const map = await zipIndex(file), en = map.get('kho.json');
+    if (!en) throw new Error('Đây không phải file kho truyện (.wmkho) xuất từ app TienIchWM');
+    let kho;
+    try { kho = JSON.parse(new TextDecoder().decode(await zipRead(file, en))); } catch { throw new Error('File không đọc được. Chọn đúng file .wmkho xuất từ app TienIchWM nhé'); }
+    if (!kho || kho.format !== FORMAT || !Array.isArray(kho.stories)) throw new Error('Đây không phải file kho truyện (.wmkho) xuất từ app TienIchWM');
+    if (kho.version > 2) throw new Error('File kho làm từ bản app mới hơn, tải lại trang này (khi có mạng) rồi nhập lại nhé');
+    kho.zip = { file, map };
+    return kho;
+  }
+  const buf = await new Response(file).arrayBuffer(), b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
   let text;
   if (b[0] === 0x1f && b[1] === 0x8b) {
     if (typeof DecompressionStream !== 'undefined') text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
@@ -621,7 +717,7 @@ async function readKho(file) {
   let kho;
   try { kho = JSON.parse(text); } catch { throw new Error('File không đọc được. Chọn đúng file .wmkho xuất từ app TienIchWM nhé'); }
   if (!kho || kho.format !== FORMAT || !Array.isArray(kho.stories)) throw new Error('Đây không phải file kho truyện (.wmkho) xuất từ app TienIchWM');
-  if (kho.version > 1) throw new Error('File kho làm từ bản app mới hơn, tải lại trang này (khi có mạng) rồi nhập lại nhé');
+  if (kho.version > 2) throw new Error('File kho làm từ bản app mới hơn, tải lại trang này (khi có mạng) rồi nhập lại nhé');
   return kho;
 }
 /* So khớp truyện trong file với truyện đã có: cùng mã, cùng link (AO3 theo số work) hoặc cùng tên + tác giả */
@@ -633,16 +729,17 @@ const linkKey = l => {
 const nameKey = s => plain(s.title).replace(/\s+/g, ' ').trim() + '\n' + plain(s.author).replace(/\s+/g, ' ').trim();
 const wordsOf = chs => (chs || []).reduce((a, c) => a + (Number(c?.words) || 0), 0);
 let pending = null; // { kho, file, rows, extra, drop }
-function compareKho(kho) {
-  const used = new Set();
-  const byId = new Map(S.stories.map(s => [s.id, s]));
+function compareKho(kho, hid) {
+  const used = new Set(), scope = S.stories.filter(s => !!s.hidden === hid);
+  const kindOf = s => s.kind === 'comic' ? 'comic' : 'text';
+  const byId = new Map(scope.map(s => [s.id, s]));
   const rows = [];
   kho.stories.forEach((s, i) => {
     if (!s || !s.id) return;
     const lk = linkKey(s.link), nk = nameKey(s);
     let old = byId.get(String(s.id));
-    if (old && used.has(old.id)) old = null;
-    if (old == null) old = S.stories.find(o => !used.has(o.id) && ((lk && linkKey(o.link) === lk) || nameKey(o) === nk)) || null;
+    if (old && (used.has(old.id) || kindOf(old) !== kindOf(s))) old = null;
+    if (old == null) old = scope.find(o => !used.has(o.id) && kindOf(o) === kindOf(s) && ((lk && linkKey(o.link) === lk) || nameKey(o) === nk)) || null;
     if (old) used.add(old.id);
     const chs = (s.chapters || []).filter(c => c && c.id);
     let kind = 'new', note = '';
@@ -650,13 +747,14 @@ function compareKho(kho) {
       const add = chs.length - old.chapters.length;
       const same = add === 0 && wordsOf(chs) === wordsOf(old.chapters) && String(s.updated || '') === String(old.updated || '')
         && String(s.title || '') === old.title && String(s.author || '') === old.author && String(s.description || '') === old.description
-        && (s.categories || []).join('\n') === old.categories.join('\n') && chs.every((c, k) => String(c.title || '') === old.chapters[k]?.title);
+        && (s.categories || []).join('\n') === old.categories.join('\n') && chs.every((c, k) => String(c.title || '') === old.chapters[k]?.title
+          && (Array.isArray(c.pages) ? c.pages.length : 0) === (old.chapters[k]?.pages ? old.chapters[k].pages.length : 0));
       if (same) kind = 'same';
       else { kind = 'upd'; note = add > 0 ? `+${num(add)} chương mới` : add < 0 ? `ít hơn bản trên điện thoại ${num(-add)} chương` : 'nội dung / thông tin có thay đổi'; }
     }
     rows.push({ i, s, chs, old, kind, note, mode: kind === 'new' ? 'add' : kind === 'upd' ? 'replace' : 'skip' });
   });
-  return { rows, extra: S.stories.filter(s => !used.has(s.id)) };
+  return { rows, extra: scope.filter(s => !used.has(s.id)) };
 }
 async function importKho(file) {
   showBusy('Đang đọc file…');
@@ -664,10 +762,15 @@ async function importKho(file) {
   try { kho = await readKho(file); }
   catch (e) { hideBusy(); toast((e?.message || 'Không nhập được file') + ' · Kho cũ vẫn giữ nguyên', true); return; }
   hideBusy();
-  const { rows, extra } = compareKho(kho);
-  pending = { kho, file, rows, extra, drop: false };
-  if (!S.stories.length) return applyImport(); // tủ đang trống: nhập luôn, không cần hỏi
-  importSheet();
+  const hid = S.hid || kho.stories.some(x => x && x.hidden);
+  const run = () => {
+    const { rows, extra } = compareKho(kho, hid);
+    pending = { kho, file, rows, extra, drop: false, hid };
+    if (!S.stories.some(x => !!x.hidden === hid)) return applyImport(); // mục đang trống: nhập luôn, không cần hỏi
+    importSheet();
+  };
+  if (hid && !S.hid) hidSheet(run); // file có truyện ẩn: nhập đúng mật khẩu mới xem / nhập
+  else run();
 }
 // Mỗi truyện trong file: mode = 'add' (truyện mới) | 'replace' (thay bản trên máy) | 'copy' (giữ bản cũ, thêm bản mới riêng) | 'skip'
 const KINDS = [['new', 'Truyện mới', 'Chưa có trên điện thoại'], ['upd', 'Có bản mới hơn', 'Đã có trên điện thoại, chọn cách nhập cho từng truyện'], ['same', 'Trùng y hệt', 'Giống hệt bản trên điện thoại, mặc định bỏ qua']];
@@ -675,12 +778,12 @@ const MODES = [['skip', 'Bỏ qua'], ['replace', 'Thay bản cũ'], ['copy', 'T�
 const modeSeg = r => `<div class="seg" data-mode-row="${r.i}">${MODES.map(([m, l]) => `<button type="button" class="${r.mode === m ? 'on' : ''}" data-act="imp-mode" data-i="${r.i}" data-m="${m}">${l}</button>`).join('')}</div>`;
 function importSheet() {
   const p = pending, c = k => p.rows.filter(r => r.kind === k).length;
-  openSheet(`<h3>Nhập kho<span class="imp-file">${esc(p.file.name)}</span></h3>
+  openSheet(`<h3>Nhập kho${p.hid ? ' · mục ẩn' : ''}<span class="imp-file">${esc(p.file.name)}</span></h3>
     <div class="imp-sum">File có <b>${num(p.rows.length)}</b> truyện: <b>${num(c('new'))}</b> mới · <b>${num(c('upd'))}</b> có bản mới hơn · <b>${num(c('same'))}</b> trùng y hệt</div>
     ${KINDS.map(([k, l, sub]) => {
       const list = p.rows.filter(r => r.kind === k);
       if (!list.length) return '';
-      const meta = r => `<small>${[r.s.author, num(r.chs.length) + ' chương', num(wordsOf(r.chs)) + ' từ', r.note].filter(Boolean).map(esc).join(' · ')}</small>`;
+      const meta = r => `<small>${[r.s.author, num(r.chs.length) + ' chương', isComic(r.s) ? num(r.chs.reduce((a, c) => a + (Array.isArray(c.pages) ? c.pages.length : 0), 0)) + ' trang' : num(wordsOf(r.chs)) + ' từ', r.note].filter(Boolean).map(esc).join(' · ')}</small>`;
       const head = `<div class="imp-h"><span><b>${l} (${num(list.length)})</b><small>${sub}</small></span>${list.length > 1 ? (k === 'new'
         ? `<button class="link" data-act="pick-all" data-k="${k}">${list.every(r => r.mode !== 'skip') ? 'Bỏ hết' : 'Chọn hết'}</button>`
         : `<span class="mini-seg"><span style="font-size:12px;color:var(--muted);align-self:center">Tất cả:</span>${MODES.map(([m, ml]) => `<button type="button" data-act="mode-all" data-k="${k}" data-m="${m}">${ml.replace(' bản cũ', '')}</button>`).join('')}</span>`) : ''}</div>`;
@@ -715,23 +818,62 @@ function copyTitle(t, taken) {
   const base = String(t || 'Truyện').replace(/\s*\(\d+\)$/, '');
   for (let n = 2; ; n++) { const x = `${base} (${n})`; if (!taken.has(plain(x))) { taken.add(plain(x)); return x; } }
 }
+// Ảnh trang truyện tranh: ghi vào “pages” dưới một mã bộ ảnh mới (pset), chưa đụng tới truyện đang có. Lỗi thì xoá các bộ ảnh vừa ghi
+async function stagePages(rows, zip) {
+  const d = await db(), total = rows.reduce((a, r) => a + r.chs.reduce((b, c) => b + (Array.isArray(c.pages) ? c.pages.length : 0), 0), 0);
+  let done1 = 0, shown = 0;
+  for (const r of rows) {
+    r.pset = newId();
+    r.pageMeta = new Map();
+    for (const c of r.chs) {
+      const list = Array.isArray(c.pages) ? c.pages : [], kept = [];
+      for (let k = 0; k < list.length; k += 12) { // mỗi đợt 12 ảnh một giao dịch: không giữ cả chương trong bộ nhớ
+        const batch = [];
+        for (const pg of list.slice(k, k + 12)) {
+          done1++;
+          const en = pg && zip.map.get(String(pg.f));
+          if (!en) continue;
+          const bytes = await zipRead(zip.file, en), ext = String(pg.f).split('.').pop().toLowerCase();
+          batch.push({ t: IMG_TYPES[ext] || 'image/jpeg', b: bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer, w: Number(pg.w) || 0, h: Number(pg.h) || 0 });
+        }
+        if (batch.length) {
+          const tx = d.transaction('pages', 'readwrite');
+          for (const v of batch) { tx.objectStore('pages').put({ t: v.t, b: v.b }, key3(r.pset, String(c.id), kept.length)); kept.push([v.w, v.h]); }
+          await done(tx);
+        }
+        if (done1 - shown >= 12 || done1 === total) { shown = done1; busyText(`Đang lưu ảnh truyện tranh ${num(done1)}/${num(total)}…`); }
+      }
+      r.pageMeta.set(String(c.id), kept);
+    }
+  }
+}
+async function dropPageSets(psets) {
+  if (!psets.length) return;
+  try { const d = await db(), tx = d.transaction('pages', 'readwrite'); for (const ps of psets) tx.objectStore('pages').delete(setRange(ps)); await done(tx); } catch {}
+}
 async function applyImport() {
-  const { kho, file, rows, extra, drop } = pending;
+  const { kho, file, rows, extra, drop, hid } = pending;
   pending = null;
   const on = rows.filter(r => r.mode !== 'skip'), del = drop ? extra : [];
   closeSheet();
   if (!on.length && !del.length) { toast('Không có gì thay đổi, tủ sách giữ nguyên'); return; }
   showBusy('Đang lưu truyện vào máy…');
+  const comics = on.filter(r => isComic(r.s));
   try {
     try { await navigator.storage?.persist?.(); } catch {} // xin giữ dữ liệu lâu dài (iOS 17+), không được thì thôi
+    if (comics.length) {
+      if (!kho.zip) throw new Error('File này không có ảnh trang truyện tranh');
+      await stagePages(comics, kho.zip);
+      busyText('Đang lưu truyện vào máy…');
+    }
     const pos = new Map((await all('pos')).map(p => [p.id, p]));
     const d = await db();
-    const tx = d.transaction(['stories', 'texts', 'images', 'pos', 'meta'], 'readwrite');
+    const tx = d.transaction(['stories', 'texts', 'images', 'pages', 'pos', 'meta'], 'readwrite');
     const os = n => tx.objectStore(n);
     // Cả lần nhập nằm trong một giao dịch: lỗi giữa chừng thì tủ sách không đổi gì
-    const dropData = id => { const r = IDBKeyRange.bound(id + '\n', id + '\n￿'); os('texts').delete(r); os('images').delete(r); };
-    const removeStory = id => { os('stories').delete(id); dropData(id); };
-    const ids = new Set(S.stories.map(s => s.id)), titles = new Set([...S.stories, ...rows.map(r => r.s)].map(s => plain(s.title)));
+    const dropData = id => { const r = setRange(id); os('texts').delete(r); os('images').delete(r); };
+    const removeStory = old => { os('stories').delete(old.id); dropData(old.id); if (old.pset) os('pages').delete(setRange(old.pset)); };
+    const ids = new Set(S.stories.map(s => s.id)), titles = new Set([...S.stories.filter(s => !!s.hidden === hid), ...rows.map(r => r.s)].map(s => plain(s.title)));
     const favs = new Set(S.favs);
     const final = []; // thứ tự mới: theo file, truyện chỉ có trên điện thoại xếp sau
     let added = 0, updated = 0, copied = 0;
@@ -742,15 +884,19 @@ async function applyImport() {
       let id = String(s.id);
       if (copy || (!r.old && ids.has(id))) { do id = newId(); while (ids.has(id)); }
       ids.add(id);
+      const comic = isComic(s);
       const meta = { id, title: copy ? copyTitle(s.title, titles) : String(s.title || 'Truyện'), author: String(s.author || ''), link: String(s.link || ''),
         categories: Array.isArray(s.categories) ? s.categories.map(String) : [], description: String(s.description || ''), updated: s.updated || '',
         cover: typeof s.cover === 'string' && s.cover.startsWith('data:image/') ? s.cover : null,
-        chapters: r.chs.map(c => ({ id: String(c.id), title: String(c.title || ''), words: Number(c.words) || 0 })), read: s.read || null };
+        chapters: r.chs.map(c => comic ? { id: String(c.id), title: String(c.title || ''), words: 0, pages: r.pageMeta.get(String(c.id)) || [] }
+          : { id: String(c.id), title: String(c.title || ''), words: Number(c.words) || 0 }), read: s.read || null };
+      if (comic) { meta.kind = 'comic'; meta.pset = r.pset; }
+      if (hid) meta.hidden = true;
       // ảnh bìa đã đổi trên điện thoại: giữ lại, bìa trong file thành "bìa gốc" (Về bìa gốc vẫn được)
       if (r.mode === 'replace' && r.old.coverOwn) { meta.coverOrig = meta.cover; meta.cover = r.old.cover; meta.coverOwn = true; }
-      if (r.mode === 'replace') { removeStory(r.old.id); updated++; if (r.old.id !== id && favs.delete(r.old.id)) favs.add(id); }
+      if (r.mode === 'replace') { removeStory(r.old); updated++; if (r.old.id !== id && favs.delete(r.old.id)) favs.add(id); }
       else { dropData(id); if (copy) copied++; else added++; }
-      for (const c of r.chs) os('texts').put(String(c.text || ''), key2(id, String(c.id)));
+      if (!comic) for (const c of r.chs) os('texts').put(String(c.text || ''), key2(id, String(c.id)));
       for (const [name, url] of Object.entries(s.images || {})) if (typeof url === 'string' && url.startsWith('data:image/')) os('images').put(url, key2(id, name));
       // Chỗ đang đọc: giữ chỗ trên điện thoại nếu chương còn; chưa đọc trên điện thoại thì lấy chỗ đọc trên máy tính
       const has = cid => meta.chapters.some(c => c.id === cid);
@@ -762,10 +908,11 @@ async function applyImport() {
       final.push(meta);
     }
     for (const s of extra) if (!del.includes(s)) final.push(s);
-    for (const s of del) { removeStory(s.id); os('pos').delete(s.id); favs.delete(s.id); }
+    for (const s of del) { removeStory(s); os('pos').delete(s.id); favs.delete(s.id); }
     final.forEach((s, i) => os('stories').put({ ...s, order: i }));
     os('meta').put([...favs], 'favs');
-    os('meta').put({ imported: new Date().toISOString(), exported: kho.exported || '', file: file.name, stories: final.length, chapters: final.reduce((a, s) => a + s.chapters.length, 0) }, 'info');
+    // “Kho hiện tại” trong Cài đặt chỉ nói về tủ sách thường (không lộ mục ẩn)
+    if (!hid) os('meta').put({ imported: new Date().toISOString(), exported: kho.exported || '', file: file.name, stories: final.length, chapters: final.reduce((a, s) => a + s.chapters.length, 0) }, 'info');
     await done(tx);
     await load();
     hideBusy();
@@ -775,6 +922,7 @@ async function applyImport() {
     const msg = [added && `thêm ${num(added)} truyện`, updated && `cập nhật ${num(updated)} truyện`, copied && `tạo ${num(copied)} truyện mới từ bản trùng`, del.length && `xoá ${num(del.length)} truyện`].filter(Boolean).join(', ');
     toast(`✓ Đã ${msg}. File trong app Tệp xoá đi được rồi nhé`);
   } catch (e) {
+    await dropPageSets(comics.map(r => r.pset).filter(Boolean));
     hideBusy();
     toast(e?.name === 'QuotaExceededError' ? 'Điện thoại hết chỗ lưu, kho cũ vẫn giữ nguyên. Dọn bớt bộ nhớ rồi thử lại nhé' : (e?.message || 'Không nhập được file') + ' · Kho cũ vẫn giữ nguyên', true);
   }
@@ -782,19 +930,27 @@ async function applyImport() {
 $file.addEventListener('change', () => { const f = $file.files[0]; $file.value = ''; if (f) importKho(f); });
 const pickFile = () => $file.click();
 
+// Chỉ xoá truyện trong mục đang xem (đang ở mục ẩn thì chỉ xoá truyện ẩn, ngoài đó thì truyện ẩn vẫn giữ)
 async function wipe() {
-  if (!confirm('Xoá toàn bộ truyện và chỗ đang đọc trên máy này? (Truyện trên máy tính không bị ảnh hưởng, bản nháp ở mục Viết vẫn giữ)')) return;
+  const list = pool();
+  if (!list.length || !confirm(S.hid ? `Xoá toàn bộ ${num(list.length)} truyện ẩn và chỗ đang đọc trên máy này? (Truyện trên máy tính không bị ảnh hưởng)`
+    : 'Xoá toàn bộ truyện và chỗ đang đọc trên máy này? (Truyện trên máy tính không bị ảnh hưởng, bản nháp ở mục Viết vẫn giữ)')) return;
   const d = await db();
-  const tx = d.transaction(['stories', 'texts', 'images', 'pos', 'meta'], 'readwrite');
-  for (const n of ['stories', 'texts', 'images', 'pos']) tx.objectStore(n).clear(); // bản nháp (Viết) vẫn giữ
-  tx.objectStore('meta').delete('info'); tx.objectStore('meta').delete('favs');
+  const tx = d.transaction(['stories', 'texts', 'images', 'pages', 'pos', 'meta'], 'readwrite');
+  for (const s of list) {
+    tx.objectStore('stories').delete(s.id); tx.objectStore('texts').delete(setRange(s.id)); tx.objectStore('images').delete(setRange(s.id)); tx.objectStore('pos').delete(s.id);
+    if (s.pset) tx.objectStore('pages').delete(setRange(s.pset));
+    S.favs.delete(s.id);
+  }
+  if (!S.hid) tx.objectStore('meta').delete('info');
+  tx.objectStore('meta').put([...S.favs], 'favs');
   await done(tx);
   await load();
-  S.view = 'list'; history.replaceState({ view: 'list' }, '', location.pathname + location.search); render(); toast('Đã xoá toàn bộ truyện');
+  S.view = 'list'; history.replaceState({ view: 'list' }, '', location.pathname + location.search); render(); toast(S.hid ? 'Đã xoá toàn bộ truyện ẩn' : 'Đã xoá toàn bộ truyện');
 }
 async function resetPos() {
   if (!confirm('Xoá chỗ đang đọc của mọi truyện? Truyện vẫn còn, chỉ bỏ đánh dấu đã đọc tới đâu.')) return;
-  const d = await db(); const tx = d.transaction('pos', 'readwrite'); tx.objectStore('pos').clear(); await done(tx);
+  const d = await db(); const tx = d.transaction('pos', 'readwrite'); for (const s of pool()) tx.objectStore('pos').delete(s.id); await done(tx);
   await load(); render(); toast('Đã xoá chỗ đang đọc');
 }
 
@@ -866,11 +1022,12 @@ async function deleteStory(id) {
   const s = story(id);
   if (!s || !confirm(`Xoá truyện “${s.title}” khỏi điện thoại?
 
-Xoá cả ${s.chapters.length} chương và chỗ đang đọc. Truyện trên máy tính không bị ảnh hưởng, muốn đọc lại thì nhập kho lại.`)) return;
+Xoá cả ${s.chapters.length} chương${isComic(s) ? ` (${num(pageCount(s))} trang ảnh)` : ''} và chỗ đang đọc. Truyện trên máy tính không bị ảnh hưởng, muốn đọc lại thì nhập kho lại.`)) return;
   const d = await db();
-  const tx = d.transaction(['stories', 'texts', 'images', 'pos', 'meta'], 'readwrite');
-  const r = IDBKeyRange.bound(id + '\n', id + '\n￿');
+  const tx = d.transaction(['stories', 'texts', 'images', 'pages', 'pos', 'meta'], 'readwrite');
+  const r = setRange(id);
   tx.objectStore('stories').delete(id); tx.objectStore('texts').delete(r); tx.objectStore('images').delete(r); tx.objectStore('pos').delete(id);
+  if (s.pset) tx.objectStore('pages').delete(setRange(s.pset));
   S.favs.delete(id); tx.objectStore('meta').put([...S.favs], 'favs');
   await done(tx);
   await load();
@@ -895,6 +1052,7 @@ function progress(s) {
 }
 const pct = r => Math.min(100, Math.round(r * 100)) + '%';
 function render() {
+  freeComic();
   document.body.classList.toggle('reading-mode', S.view === 'read');
   releaseWake();
   flushDraft();
@@ -919,7 +1077,7 @@ function hintHtml() {
 // partial = true: chỉ vẽ lại phần thể loại + danh sách, giữ nguyên ô tìm kiếm, chỗ cuộn trang và chỗ cuộn hàng thể loại
 /* Mở một truyện thì cất nguyên trang danh sách; quay lại (nút hoặc vuốt) mà dữ liệu chưa đổi thì gắn lại luôn, khỏi vẽ lại cả danh sách */
 let listCache = null, dataRev = 0; // dataRev tăng mỗi khi truyện / yêu thích / chỗ đọc thay đổi
-const listKey = () => [S.view, dataRev, S.tags.join('\n'), S.q, JSON.stringify(prefs), S.favs.size].join('|');
+const listKey = () => [S.view, dataRev, S.tags.join('\n'), S.q, JSON.stringify(prefs), S.favs.size, S.hid].join('|');
 function listView(partial) {
   if (!partial && listCache && listCache.key === listKey()) {
     const el = listCache.el; listCache = null;
@@ -930,16 +1088,22 @@ function listView(partial) {
   }
   if (!partial) listCache = null;
   const favMode = S.view === 'favs';
-  const base = favMode ? S.stories.filter(s => S.favs.has(s.id)) : S.stories;
+  const base = favMode ? pool().filter(s => S.favs.has(s.id)) : pool();
   const n = base.length;
+  // Ổ khoá nhỏ: bấm để vào mục ẩn (nhập mật khẩu); đang ở mục ẩn thì bấm để khoá lại
+  const lockBtn = S.hid ? `<button class="ib lk open" data-act="hid-lock" aria-label="Khoá lại">${icon('unlock')}</button>`
+    : favMode ? '' : `<button class="ib lk" data-act="hid-ask" aria-label="Mục riêng">${icon('lock')}</button>`;
   // Nút “Mới nhất”: bấm thì xếp truyện mới thêm / mới cập nhật trong kho lên đầu, bấm lần nữa về cách xếp cũ
   const newestBtn = n ? `<button class="ib${prefs.newest ? ' on' : ''}" data-act="newest" aria-pressed="${prefs.newest}" aria-label="${prefs.newest ? 'Đang xếp mới nhất trước · bấm để về cách xếp cũ' : 'Xếp truyện mới nhất lên đầu'}">${icon('newest')}</button>` : '';
-  const head = sub => `<div class="top"><h1>${favMode ? 'Yêu thích' : 'Tủ sách'}${sub ? `<small>${sub}</small>` : ''}</h1>${newestBtn}${favMode ? '' : `<button class="ib" data-act="import" aria-label="Nhập kho mới">${icon('import')}</button>`}</div>`;
+  const head = sub => `<div class="top"><h1>${favMode ? 'Yêu thích' : S.hid ? 'Truyện ẩn' : 'Tủ sách'}${sub ? `<small>${sub}</small>` : ''}</h1>${lockBtn}${newestBtn}${favMode ? '' : `<button class="ib" data-act="import" aria-label="Nhập kho mới">${icon('import')}</button>`}</div>`;
   if (!n) {
     $app.innerHTML = favMode
       ? `<div class="wrap">${head('')}<div class="empty fav-empty"><div class="big">${icon('heart')}</div><h2>Chưa có truyện yêu thích</h2>
           <p>Mở một truyện rồi bấm nút <b>♡</b> ở góc trên để cất vào đây, mấy bộ hay ho tìm lại cho nhanh.</p>
-          ${S.stories.length ? `<button class="btn primary" data-act="tab" data-v="list">${icon('book')}Tới Tủ sách</button>` : ''}</div></div>`
+          ${pool().length ? `<button class="btn primary" data-act="tab" data-v="list">${icon('book')}Tới Tủ sách</button>` : ''}</div></div>`
+      : S.hid ? `<div class="wrap">${head('')}<div class="empty"><div class="big">${icon('unlock')}</div><h2>Mục ẩn còn trống</h2>
+        <p>Trên máy tính mở Kho truyện, bấm ổ khoá 🔒 và nhập mật khẩu, rồi <b>📱 Xuất kho</b>. Nhập file đó ở đây: truyện vào thẳng mục ẩn.</p>
+        <button class="btn primary" data-act="import">${icon('import')}Nhập kho</button></div></div>`
       : `<div class="wrap">${head('')}${hintHtml()}
       <div class="empty"><div class="big">${icon('book')}</div><h2>Tủ sách còn trống</h2>
         <p>Nhập file kho <b>.wmkho</b> xuất từ app TienIchWM trên máy tính. Truyện được lưu ngay trong máy, đọc được cả khi không có mạng.</p>
@@ -962,12 +1126,12 @@ function listView(partial) {
   const words = s => wordsOf(s.chapters);
   const heart = s => S.favs.has(s.id) ? `<span class="heart" aria-label="Yêu thích">${icon('heart')}</span>` : '';
   const cards = prefs.layout === 'grid'
-    ? `<div class="grid">${rows.map(s => { const p = progress(s); return `<button class="tile" data-act="story" data-id="${esc(s.id)}">${coverHtml(s, (p ? `<span class="bar"><i style="width:${pct(p.ratio)}"></i></span>` : '') + heart(s))}<span class="t">${esc(s.title)}</span>${s.author ? `<span class="a">${esc(s.author)}</span>` : ''}<span class="w">${num(s.chapters.length)} chương · ${num(words(s))} từ</span></button>`; }).join('')}</div>`
+    ? `<div class="grid">${rows.map(s => { const p = progress(s); return `<button class="tile" data-act="story" data-id="${esc(s.id)}">${coverHtml(s, (p ? `<span class="bar"><i style="width:${pct(p.ratio)}"></i></span>` : '') + heart(s))}<span class="t">${esc(s.title)}</span>${s.author ? `<span class="a">${esc(s.author)}</span>` : ''}<span class="w">${sizeLine(s)}</span></button>`; }).join('')}</div>`
     : `<div class="list">${rows.map(s => {
         const p = progress(s), tg = s.categories;
         return `<button class="card" data-act="story" data-id="${esc(s.id)}">${coverHtml(s)}<div class="info"><div class="t">${esc(s.title)}</div>
           ${s.author ? `<div class="a">${esc(s.author)}</div>` : ''}
-          <div class="m">${heart(s)}${heart(s) ? ' ' : ''}${num(s.chapters.length)} chương · ${num(words(s))} từ</div>
+          <div class="m">${heart(s)}${heart(s) ? ' ' : ''}${sizeLine(s)}</div>
           ${prefs.showTags && tg.length ? `<div class="tg">${tg.slice(0, 6).map(t => `<span>${esc(t)}</span>`).join('')}${tg.length > 6 ? `<span class="x">+${tg.length - 6}</span>` : ''}</div>` : ''}
           ${prefs.showDesc && s.description ? `<div class="d">${esc(s.description)}</div>` : ''}
           ${p ? `<div class="p"><span class="reading">Chương ${p.i + 1}/${p.n}</span><span class="bar"><i style="width:${pct(p.ratio)}"></i></span><span>${pct(p.ratio)}</span></div>` : ''}</div></button>`;
@@ -1018,12 +1182,12 @@ function updateHead() {
   else if (down) h.classList.remove('show');
 }
 const isListView = () => S.view === 'list' || S.view === 'favs';
-function tagCounts(base = S.view === 'favs' ? S.stories.filter(s => S.favs.has(s.id)) : S.stories) {
+function tagCounts(base = S.view === 'favs' ? pool().filter(s => S.favs.has(s.id)) : pool()) {
   const m = new Map();
   for (const s of base) for (const t of new Set(s.categories)) m.set(t, (m.get(t) || 0) + 1);
   return [...m].map(([name, n]) => ({ name, n }));
 }
-function shown(base = S.view === 'favs' ? S.stories.filter(s => S.favs.has(s.id)) : S.stories) {
+function shown(base = S.view === 'favs' ? pool().filter(s => S.favs.has(s.id)) : pool()) {
   const q = plain(S.q.trim());
   return base.filter(s => (!q || [s.title, s.author, ...s.categories].some(x => plain(x).includes(q)))
     && (!S.tags.length || (prefs.tagAll ? S.tags.every(t => s.categories.includes(t)) : S.tags.some(t => s.categories.includes(t)))));
@@ -1064,13 +1228,13 @@ function storyView() {
   const linkName = link ? (/archiveofourown\.org$/i.test(link.hostname) ? 'AO3' : link.hostname.replace(/^www\./, '')) : '';
   $app.innerHTML = `<div class="wrap"><div class="top"><button class="ib" data-act="back" aria-label="Quay lại">${icon('back')}</button><span class="title"></span><button class="ib fav${S.favs.has(s.id) ? ' on' : ''}" data-act="fav" aria-pressed="${S.favs.has(s.id)}" aria-label="${S.favs.has(s.id) ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích'}">${icon('heart')}</button><button class="ib" data-act="settings" aria-label="Cài đặt">${icon('gear')}</button></div>
     <div class="story-head"><button class="cover-btn" data-act="cover" aria-label="Đổi ảnh bìa">${coverHtml(s)}<span class="pen">${icon('pen')}</span></button><div style="min-width:0"><h2>${esc(s.title)}</h2>${s.author ? `<div class="a">${esc(s.author)}</div>` : ''}
-      <div class="meta"><span>${num(s.chapters.length)} chương · ${num(words)} từ</span>${p ? `<span>Đã đọc ${pct(p.ratio)}</span>` : ''}</div>
+      <div class="meta"><span>${sizeLine(s)}</span>${p ? `<span>Đã đọc ${pct(p.ratio)}</span>` : ''}</div>
       ${link ? `<a class="src-link" href="${esc(link.href)}" target="_blank" rel="noopener noreferrer" data-src-link>${icon('link')}<span>Link gốc · ${esc(linkName)}</span></a>` : ''}</div></div>
-    ${s.categories.length ? `<div class="tags">${s.categories.map(t => { const n = S.stories.filter(x => x.categories.includes(t)).length; return `<button class="tag" data-act="tag-go" data-tag="${esc(t)}" aria-label="Xem các truyện thể loại ${esc(t)}">${esc(t)}${n > 1 ? `<small>${n}</small>` : ''}</button>`; }).join('')}</div>` : ''}
+    ${s.categories.length ? `<div class="tags">${s.categories.map(t => { const n = pool().filter(x => x.categories.includes(t)).length; return `<button class="tag" data-act="tag-go" data-tag="${esc(t)}" aria-label="Xem các truyện thể loại ${esc(t)}">${esc(t)}${n > 1 ? `<small>${n}</small>` : ''}</button>`; }).join('')}</div>` : ''}
     ${s.description ? `<div class="desc" data-desc data-act="more">${esc(s.description)}</div><button class="more" data-act="more">Xem thêm</button>` : ''}
     ${s.chapters.length ? `<button class="btn primary go" data-act="read" data-cid="${esc(cur || s.chapters[0].id)}">${icon('book')}${p ? `Đọc tiếp · Chương ${p.i + 1}` : 'Bắt đầu đọc'}</button>` : ''}
     <div class="sec"><span>Mục lục</span><span>${num(s.chapters.length)} chương</span></div>
-    <div class="chapters">${s.chapters.map((c, i) => `<button class="ch${c.id === cur ? ' cur' : p && i < p.i ? ' done' : ''}" data-act="read" data-cid="${esc(c.id)}"><span class="n">${i + 1}</span><span class="ct">${esc(c.title)}</span><span class="w">${num(c.words)}</span></button>`).join('') || '<div class="ch">Truyện chưa có chương nào.</div>'}</div>
+    <div class="chapters">${s.chapters.map((c, i) => `<button class="ch${c.id === cur ? ' cur' : p && i < p.i ? ' done' : ''}" data-act="read" data-cid="${esc(c.id)}"><span class="n">${i + 1}</span><span class="ct">${esc(c.title)}</span><span class="w">${isComic(s) ? num(c.pages ? c.pages.length : 0) + ' tr' : num(c.words)}</span></button>`).join('') || '<div class="ch">Truyện chưa có chương nào.</div>'}</div>
     <div class="del-zone"><button class="btn danger block" data-act="del-story">${icon('trash')}Xoá truyện khỏi điện thoại</button><small>Chỉ xoá trên điện thoại này, truyện trên máy tính vẫn còn</small></div></div>`;
   const d = $app.querySelector('[data-desc]');
   if (d && d.scrollHeight <= d.clientHeight + 4) { d.classList.add('open', 'full'); d.removeAttribute('data-act'); $app.querySelector('button.more')?.remove(); }
@@ -1092,10 +1256,62 @@ function paragraphs(text, images) {
   return out.join('');
 }
 
+/* Truyện tranh: mỗi trang một khung giữ sẵn chỗ (theo cỡ ảnh ghi trong file), chỉ nạp ảnh ở gần chỗ đang xem, ảnh ở xa thì nhả bộ nhớ */
+const comicUrls = new Map(); // khung trang → object URL đang dùng
+function freeComic() { for (const u of comicUrls.values()) URL.revokeObjectURL(u); comicUrls.clear(); comicTick = 0; }
+let comicTick = 0;
+function comicSoon() { if (!comicTick) comicTick = requestAnimationFrame(() => { comicTick = 0; loadComic(); }); }
+function loadComic() {
+  const box = $app.querySelector('[data-comic]'), s = story(S.sid);
+  if (!box || !s || !s.pset) return;
+  const cid = box.dataset.comic, h = innerHeight, y = scrollY;
+  for (const el of box.children) {
+    if (!el.classList.contains('cp')) continue;
+    const r = el.getBoundingClientRect(), top = r.top + y, bot = r.bottom + y;
+    const near = bot > y - h * 1.5 && top < y + h * 3.5, far = bot < y - h * 6 || top > y + h * 8;
+    if (near && !el.firstChild && !el.dataset.busy) {
+      el.dataset.busy = '1';
+      get('pages', key3(s.pset, cid, el.dataset.k)).then(v => {
+        delete el.dataset.busy;
+        if (!v || !el.isConnected || el.firstChild) return;
+        const u = URL.createObjectURL(new Blob([v.b], { type: v.t || 'image/jpeg' })), img = new Image();
+        img.alt = '';
+        if (el.dataset.auto) img.onload = () => { if (img.naturalWidth) el.style.setProperty('--r', (img.naturalHeight / img.naturalWidth * 100).toFixed(3) + '%'); };
+        img.src = u;
+        el.appendChild(img);
+        comicUrls.set(el, u);
+      }).catch(() => { delete el.dataset.busy; });
+    } else if (far && el.firstChild) {
+      el.firstChild.remove();
+      const u = comicUrls.get(el); if (u) { URL.revokeObjectURL(u); comicUrls.delete(el); }
+    }
+  }
+}
+function comicView(s, i) {
+  const c = s.chapters[i], last = i === s.chapters.length - 1, pages = c.pages || [];
+  $app.innerHTML = `<div class="rtop" data-rtop><button class="ib ghost" data-act="back" aria-label="Về trang truyện">${icon('back')}</button>
+      <div class="rt"><b>${esc(s.title)}</b><small data-where>Chương ${i + 1}/${s.chapters.length}</small></div>
+      <button class="ib ghost" data-act="toc" aria-label="Mục lục">${icon('list')}</button></div>
+    <div class="comic" data-comic="${esc(c.id)}"><h2>${esc(c.title)}</h2>${pages.map(([w, h], k) => `<div class="cp" data-k="${k}"${w && h ? ` style="--r:${(h / w * 100).toFixed(3)}%"` : ' data-auto="1"'}></div>`).join('') || '<p class="miss">Chương này không có trang ảnh.</p>'}</div>
+    <div class="endnav">${last ? '<div class="fin">— Hết chương cuối —</div>' : ''}
+      <div class="row2"><button class="btn" data-act="go" data-step="-1"${i === 0 ? ' disabled' : ''}>${icon('back')}Chương trước</button><button class="btn${last ? '' : ' primary'}" data-act="go" data-step="1"${last ? ' disabled' : ''}>Chương sau${icon('next')}</button></div>
+      <button class="btn" data-act="toc">${icon('list')}Mục lục</button>
+      <button class="btn" data-act="back">${icon('back')}Quay lại</button></div>
+    <div class="prog"><i data-prog></i></div>`;
+  const p = S.pos.get(s.id);
+  const offset = S.restore === false ? 0 : p && p.chapter === c.id ? p.offset || 0 : 0;
+  S.restore = true;
+  scrollTo(0, offset * maxY()); lastY = scrollY; updateProg();
+  loadComic();
+  savePos(true);
+  requestWake();
+}
+
 let saveTimer = 0, lastY = 0;
 async function readView() {
   const s = story(S.sid), i = s.chapters.findIndex(c => c.id === S.cid);
   if (i < 0) { S.view = 'story'; return render(); }
+  if (isComic(s)) return comicView(s, i);
   const c = s.chapters[i], last = i === s.chapters.length - 1;
   const text = (await get('texts', key2(s.id, c.id))) ?? '';
   const images = new Map();
@@ -1142,6 +1358,7 @@ addEventListener('scroll', () => {
   if (isListView()) { updateHead(); return; }
   if (S.view !== 'read') return;
   updateProg();
+  if ($app.querySelector('[data-comic]')) comicSoon();
   const bar = document.querySelector('[data-rtop]');
   if (bar && prefs.autoHide) {
     if (scrollY > lastY + 6 && scrollY > 90) bar.classList.add('hide');
@@ -1151,7 +1368,14 @@ addEventListener('scroll', () => {
   savePos(false);
 }, { passive: true });
 addEventListener('pagehide', () => { savePos(true); flushDraft(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { savePos(true); flushDraft(); } else if (S.view === 'read') requestWake(); });
+// Rời app quá 1 phút (chuyển app khác, khoá máy) thì mục ẩn tự khoá lại
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { savePos(true); flushDraft(); hiddenAt = Date.now(); return; }
+  if (S.hid && hiddenAt && Date.now() - hiddenAt > 60000) lockHidden(true);
+  hiddenAt = 0;
+  if (S.view === 'read') requestWake();
+});
 
 // Giữ màn hình sáng khi đọc (iOS 16.4+), tắt khi rời trang đọc
 let wake = null;
@@ -1306,13 +1530,14 @@ function downloadFile() {
 /* ===== Thanh dưới ===== */
 const TOP = ['list', 'favs', 'drafts', 'settings'];
 const TABS = [['list', 'book', 'Tủ sách'], ['favs', 'heart', 'Yêu thích'], ['drafts', 'pen', 'Viết'], ['settings', 'gear', 'Cài đặt']];
+const favCount = () => pool().filter(s => S.favs.has(s.id)).length;
 function updateTabbar() {
   const show = TOP.includes(S.view);
   document.body.classList.toggle('has-tabs', show);
   let bar = document.querySelector('.tabbar');
   if (!show) { bar?.remove(); return; }
   if (!bar) { document.body.insertAdjacentHTML('beforeend', '<nav class="tabbar" aria-label="Mục chính"><div></div></nav>'); bar = document.querySelector('.tabbar'); }
-  bar.firstElementChild.innerHTML = TABS.map(([v, ic, l]) => `<button data-act="tab" data-v="${v}" class="${S.view === v ? 'on' : ''}"${S.view === v ? ' aria-current="page"' : ''}><span class="pill">${icon(ic)}${v === 'favs' && S.favs.size ? `<span class="badge">${num(S.favs.size)}</span>` : ''}</span>${l}</button>`).join('');
+  bar.firstElementChild.innerHTML = TABS.map(([v, ic, l]) => `<button data-act="tab" data-v="${v}" class="${S.view === v ? 'on' : ''}"${S.view === v ? ' aria-current="page"' : ''}><span class="pill">${icon(ic)}${v === 'favs' && favCount() ? `<span class="badge">${num(favCount())}</span>` : ''}</span>${l}</button>`).join('');
 }
 
 /* ===== Bảng trượt ===== */
@@ -1347,7 +1572,7 @@ function fontItems(short) {
     ${short ? '' : range('ps', 'Cách đoạn', 0, 2, 0.1, FMT.ps, '', '')}`;
 }
 async function settingsView() {
-  const m = S.meta, chapters = S.stories.reduce((a, s) => a + s.chapters.length, 0);
+  const m = S.hid ? null : S.meta, list = pool(), chapters = list.reduce((a, s) => a + s.chapters.length, 0), pages = list.reduce((a, s) => a + pageCount(s), 0);
   $app.innerHTML = `<div class="wrap">${S.from && !TOP.includes(S.from) ? `<div class="top"><button class="ib" data-act="back" aria-label="Quay lại">${icon('back')}</button><span class="title">Cài đặt</span><span class="spacer"></span></div>` : '<div class="top"><h1>Cài đặt</h1></div>'}
     <div class="group-t">Giao diện</div>
     <div class="group">${themeItem()}
@@ -1379,13 +1604,18 @@ async function settingsView() {
 
     <div class="group-t">Dữ liệu trên máy</div>
     <div class="group">
-      <div class="stat"><div><b>${num(S.stories.length)}</b><small>truyện</small></div><div><b>${num(chapters)}</b><small>chương</small></div><div><b>${num(S.stories.reduce((a, s) => a + wordsOf(s.chapters), 0))}</b><small>từ</small></div><div><b data-used>…</b><small>đang dùng</small></div></div>
+      <div class="stat"><div><b>${num(list.length)}</b><small>truyện${S.hid ? ' ẩn' : ''}</small></div><div><b>${num(chapters)}</b><small>chương</small></div>${pages ? `<div><b>${num(pages)}</b><small>trang ảnh</small></div>` : `<div><b>${num(list.reduce((a, s) => a + wordsOf(s.chapters), 0))}</b><small>từ</small></div>`}<div><b data-used>…</b><small>đang dùng</small></div></div>
       ${m ? `<div class="item"><span class="lbl">Kho hiện tại<small>${esc(m.file)} · nhập lúc ${new Date(m.imported).toLocaleString('vi-VN')}</small></span></div>` : ''}
       <div class="item"><span class="lbl">Lưu trữ lâu dài<small data-persist>Đang kiểm tra…</small></span></div>
       <button class="item act" data-act="import"><span class="ico">${icon('import')}</span><span class="lbl">Nhập kho mới<small style="color:var(--muted);font-weight:400">Xem truyện mới / trùng rồi chọn, vẫn giữ chỗ đang đọc</small></span></button>
       ${S.pos.size ? `<button class="item act" data-act="reset-pos"><span class="ico">${icon('undo')}</span><span class="lbl">Xoá chỗ đang đọc</span></button>` : ''}
-      ${S.stories.length ? `<button class="item act danger" data-act="wipe"><span class="ico">${icon('trash')}</span><span class="lbl">Xoá toàn bộ truyện</span></button>` : ''}
+      ${list.length ? `<button class="item act danger" data-act="wipe"><span class="ico">${icon('trash')}</span><span class="lbl">Xoá toàn bộ truyện${S.hid ? ' ẩn' : ''}</span></button>` : ''}
     </div>
+    ${S.hid ? `<div class="group-t">Mục riêng</div>
+    <div class="group">
+      <button class="item act" data-act="hid-pw"><span class="ico">${icon('lock')}</span><span class="lbl">Đổi mật khẩu<small style="color:var(--muted);font-weight:400">Mật khẩu riêng của điện thoại này</small></span></button>
+      <button class="item act" data-act="hid-lock"><span class="ico">${icon('unlock')}</span><span class="lbl">Khoá lại<small style="color:var(--muted);font-weight:400">Rời app quá 1 phút cũng tự khoá</small></span></button>
+    </div>` : ''}
     <div class="group-f">Truyện chỉ nằm trong máy này, không gửi lên mạng. Xoá biểu tượng app trên màn hình chính cũng xoá hết dữ liệu.</div>
 
     <div class="group-t">Khác</div>
@@ -1428,6 +1658,67 @@ function toast(text, err, action) {
 }
 function showBusy(text) { hideBusy(); document.body.insertAdjacentHTML('beforeend', `<div class="busy"><div><span class="spin"></span>${esc(text)}</div></div>`); }
 function hideBusy() { document.querySelector('.busy')?.remove(); }
+function busyText(text) { const x = document.querySelector('.busy > div'); if (x) x.innerHTML = `<span class="spin"></span>${esc(text)}`; }
+
+/* ===== Mục ẩn: mật khẩu (mặc định 210) lưu dạng băm SHA-256 trong IndexedDB (meta “hidpw”) ===== */
+const HID_DEFAULT = '210';
+async function pwHash(pw) {
+  const data = new TextEncoder().encode('doc-truyen-an\n' + pw);
+  if (window.crypto && crypto.subtle) return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(b => b.toString(16).padStart(2, '0')).join('');
+  let h = 2166136261; for (const b of data) { h ^= b; h = Math.imul(h, 16777619) >>> 0; } // trang mở không qua https: không có crypto.subtle
+  return 'f' + h.toString(16);
+}
+async function checkPw(pw) {
+  let saved = null; try { saved = await get('meta', 'hidpw'); } catch {}
+  return saved ? saved === await pwHash(pw) : pw === HID_DEFAULT;
+}
+let hidNext = null; // việc làm tiếp sau khi mở khoá (nhập file kho có truyện ẩn)
+function hidSheet(next) {
+  hidNext = next || null;
+  document.querySelector('.toast')?.remove(); // thông báo cũ khỏi che ô mật khẩu
+  openSheet(`<h3>${next ? 'File có truyện trong mục riêng' : 'Mục riêng'}</h3><form class="pw-box" data-hid-form>
+    <input type="password" data-hpw maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Mật khẩu" aria-label="Mật khẩu" enterkeyhint="go">
+    <div class="pw-err" data-hpw-err></div>
+    <div class="row2"><button type="button" class="btn" data-act="close">Huỷ</button><button type="submit" class="btn primary">Mở</button></div></form>`);
+  document.querySelector('[data-hpw]')?.focus();
+}
+async function hidGo() {
+  const i = document.querySelector('[data-hpw]'), err = document.querySelector('[data-hpw-err]');
+  if (!i) return;
+  if (!(await checkPw(i.value))) { if (err) err.textContent = 'Sai mật khẩu rồi'; i.value = ''; i.focus(); return; }
+  const next = hidNext; hidNext = null;
+  closeSheet();
+  if (S.view === 'read') savePos(true);
+  S.hid = true; dataRev++; listCache = null; S.tags = []; S.q = '';
+  if (next) { next(); return; }
+  if (isListView()) { render(); scrollTo(0, 0); } else go({ view: 'list' }, TOP.includes(S.view));
+}
+function lockHidden(quiet) {
+  if (!S.hid) return;
+  if (S.view === 'read') savePos(true);
+  S.hid = false; dataRev++; listCache = null; S.tags = []; S.q = ''; pending = null; hidNext = null;
+  closeSheet();
+  if (!TOP.includes(S.view)) go({ view: 'list' }, true); else { render(); if (isListView()) scrollTo(0, 0); }
+  if (!quiet) toast('Đã khoá mục riêng');
+}
+function hidPwSheet() {
+  openSheet(`<h3>Đổi mật khẩu mục riêng</h3><form class="pw-box" data-hidpw-form>
+    <input type="password" data-hpw-old maxlength="100" autocomplete="off" placeholder="Mật khẩu hiện tại" aria-label="Mật khẩu hiện tại">
+    <input type="password" data-hpw-new maxlength="100" autocomplete="new-password" placeholder="Mật khẩu mới" aria-label="Mật khẩu mới">
+    <input type="password" data-hpw-new2 maxlength="100" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới" aria-label="Nhập lại mật khẩu mới">
+    <div class="pw-err" data-hpw-err></div>
+    <div class="row2"><button type="button" class="btn" data-act="close">Huỷ</button><button type="submit" class="btn primary">Lưu</button></div></form>`);
+}
+async function hidPwSave() {
+  const v = k => document.querySelector(`[data-hpw-${k}]`)?.value ?? '', err = document.querySelector('[data-hpw-err]');
+  const say = t => { if (err) err.textContent = t; };
+  if (!(await checkPw(v('old')))) return say('Mật khẩu hiện tại chưa đúng');
+  const next = v('new');
+  if (!next) return say('Gõ mật khẩu mới nhé');
+  if (next !== v('new2')) return say('Hai ô mật khẩu mới chưa giống nhau');
+  try { await put('meta', await pwHash(next), 'hidpw'); } catch { return say('Không lưu được, thử lại nhé'); }
+  closeSheet(); toast('✓ Đã đổi mật khẩu mục riêng');
+}
 
 /* ===== Sự kiện ===== */
 document.addEventListener('click', e => {
@@ -1439,7 +1730,10 @@ document.addEventListener('click', e => {
   if (a === 'import') { closeSheet(); pickFile(); }
   else if (a === 'settings') { closeSheet(); if (S.view === 'read') savePos(true); go({ view: 'settings' }); }
   else if (a === 'aa') aaSheet();
-  else if (a === 'close') { closeSheet(); pending = null; }
+  else if (a === 'close') { closeSheet(); pending = null; hidNext = null; }
+  else if (a === 'hid-ask') hidSheet();
+  else if (a === 'hid-lock') lockHidden();
+  else if (a === 'hid-pw') hidPwSheet();
   else if (a === 'imp-go') { if (pending) applyImport(); }
   else if (a === 'imp-cancel') { closeSheet(); pending = null; toast('Đã huỷ, tủ sách giữ nguyên'); }
   else if (a === 'pick-all') { const l = pending.rows.filter(r => r.kind === t.dataset.k), v = !l.every(r => r.mode !== 'skip'); l.forEach(r => { r.mode = v ? 'add' : 'skip'; }); refreshImportSheet(); }
@@ -1497,6 +1791,15 @@ document.addEventListener('click', e => {
   else if (a === 'toc') toc();
   else if (a === 'back') history.back();
   else if (a === 'update') location.reload();
+});
+// Truyện tranh: chạm vào trang để hiện / ẩn thanh trên
+document.addEventListener('click', e => {
+  if (S.view !== 'read' || !e.target.closest || !e.target.closest('[data-comic]')) return;
+  const bar = document.querySelector('[data-rtop]'); if (bar) bar.classList.toggle('hide');
+});
+document.addEventListener('submit', e => {
+  if (e.target.matches('[data-hid-form]')) { e.preventDefault(); hidGo(); }
+  else if (e.target.matches('[data-hidpw-form]')) { e.preventDefault(); hidPwSave(); }
 });
 document.addEventListener('input', e => {
   const t = e.target;
