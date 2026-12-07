@@ -376,6 +376,8 @@
   .pw-box .row2 { display: flex; gap: 10px; }
   .pw-box .row2 .btn { flex: 1; }
   .pw-err { color: #d14343; font-size: 13.5px; text-align: center; min-height: 18px; }
+  .pw-box input.pw { -webkit-text-security: disc; text-security: disc; } /* ô chữ thường che chấm: iPhone không bật Keychain, không tự điền "mật khẩu mạnh" */
+  .sheet.pw-sheet { animation: none; } /* bảng còn đang trượt mà bàn phím bật lên thì iPhone đẩy lệch trang */
 
   /* ===== Đọc truyện tranh: ảnh trang xếp liền nhau, giữ sẵn chỗ theo cỡ ảnh để nhớ đúng chỗ đang đọc ===== */
   .comic { max-width: 900px; margin: 0 auto; padding-top: calc(var(--safe-t) + 58px); }
@@ -425,7 +427,7 @@
    Truyện chữ và truyện tranh (file .wmkho dạng .zip, ảnh từng trang lưu riêng trong IndexedDB “pages”).
    Mục ẩn: truyện có hidden = true chỉ hiện sau khi nhập mật khẩu (mặc định 210), rời app quá 1 phút thì tự khoá lại.
    Nhập kho: so với tủ sách đang có, hiện truyện mới / có bản mới hơn / trùng y hệt để chọn rồi mới lưu (một giao dịch: lỗi giữa chừng thì không đổi gì), chỗ đang đọc vẫn giữ. */
-const APP_VERSION = '3.4.0 · 07/12/2026';
+const APP_VERSION = '3.4.1 · 07/12/2026';
 const FORMAT = 'TienIchWM-kho';
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1686,19 +1688,40 @@ async function checkPw(pw) {
   return saved ? saved === await pwHash(pw) : pw === HID_DEFAULT;
 }
 let hidNext = null; // việc làm tiếp sau khi mở khoá (nhập file kho có truyện ẩn)
-function hidSheet(next) {
-  hidNext = next || null;
+let pwFromUnlock = false; // đang đổi mật khẩu từ bảng nhập mật khẩu: lưu / huỷ xong thì quay lại bảng đó
+// Ô mật khẩu: dùng type="text" che chấm thay cho type="password" để iPhone không hiện Keychain, không tự điền "mật khẩu mạnh"
+// rồi hỏi lưu mật khẩu; máy không hỗ trợ che chấm thì mới dùng type="password"
+const PW_MASK = !!(window.CSS && CSS.supports && (CSS.supports('-webkit-text-security', 'disc') || CSS.supports('text-security', 'disc')));
+const pwInput = (attr, ph, hint) => `<input type="${PW_MASK ? 'text' : 'password'}" class="pw" ${attr} maxlength="100" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${ph}" aria-label="${ph}" enterkeyhint="${hint}">`;
+function openPwSheet(html) {
   document.querySelector('.toast')?.remove(); // thông báo cũ khỏi che ô mật khẩu
-  openSheet(`<h3>${next ? 'File có truyện cần mật khẩu' : 'Nhập mật khẩu'}</h3><form class="pw-box" data-hid-form>
-    <input type="password" data-hpw maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Mật khẩu" aria-label="Mật khẩu" enterkeyhint="go">
+  openSheet(html);
+  const sh = document.querySelector('.sheet'); if (sh) sh.classList.add('pw-sheet');
+  document.querySelector('.sheet-bg')?.style.setProperty('animation', 'none');
+  fitSheet();
+  document.querySelector('.sheet input')?.focus(); // gọi ngay trong lúc chạm thì iPhone mới bật bàn phím
+}
+// iPhone: bàn phím che mất bảng dưới đáy (position: fixed không co theo bàn phím) → nhấc bảng lên trên bàn phím
+function fitSheet() {
+  const sh = document.querySelector('.sheet.pw-sheet'), vv = window.visualViewport;
+  if (!sh || !vv) return;
+  const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+  sh.style.bottom = kb > 40 ? kb + 'px' : '';
+  sh.style.maxHeight = kb > 40 ? Math.round(vv.height - 8) + 'px' : '';
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', fitSheet); visualViewport.addEventListener('scroll', fitSheet); }
+function hidSheet(next) {
+  hidNext = next || null; pwFromUnlock = false;
+  openPwSheet(`<h3>${next ? 'File có truyện cần mật khẩu' : 'Nhập mật khẩu'}</h3><form class="pw-box" data-hid-form>
+    ${pwInput('data-hpw', 'Mật khẩu', 'go')}
     <div class="pw-err" data-hpw-err></div>
     <div class="row2"><button type="button" class="btn" data-act="close">Huỷ</button><button type="submit" class="btn primary">Mở</button></div>
-    <button type="button" class="pw-link" data-act="hid-pw">Đổi mật khẩu</button></form>`);
-  document.querySelector('[data-hpw]')?.focus();
+    <button type="button" class="pw-link" data-act="hid-pw" data-from="unlock">Đổi mật khẩu</button></form>`);
 }
 async function hidGo() {
   const i = document.querySelector('[data-hpw]'), err = document.querySelector('[data-hpw-err]');
   if (!i) return;
+  if (!i.value) { i.focus(); return; }
   if (!(await checkPw(i.value))) { if (err) err.textContent = 'Sai mật khẩu rồi'; i.value = ''; i.focus(); return; }
   const next = hidNext; hidNext = null;
   closeSheet();
@@ -1715,24 +1738,33 @@ function lockHidden(quiet) {
   if (!TOP.includes(S.view)) go({ view: 'list' }, true); else { render(); if (isListView()) scrollTo(0, 0); }
   if (!quiet) toast('Đã khoá mục riêng');
 }
-function hidPwSheet() {
-  hidNext = null;
-  openSheet(`<h3>Đổi mật khẩu</h3><form class="pw-box" data-hidpw-form>
-    <input type="password" data-hpw-old maxlength="100" autocomplete="off" placeholder="Mật khẩu hiện tại" aria-label="Mật khẩu hiện tại">
-    <input type="password" data-hpw-new maxlength="100" autocomplete="new-password" placeholder="Mật khẩu mới" aria-label="Mật khẩu mới">
-    <input type="password" data-hpw-new2 maxlength="100" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới" aria-label="Nhập lại mật khẩu mới">
+function hidPwSheet(fromUnlock) {
+  pwFromUnlock = !!fromUnlock; // giữ hidNext để quay lại bảng mở khoá (vd. đang nhập file kho)
+  if (!pwFromUnlock) hidNext = null;
+  openPwSheet(`<h3>Đổi mật khẩu</h3><form class="pw-box" data-hidpw-form>
+    ${pwInput('data-hpw-old', 'Mật khẩu hiện tại', 'next')}
+    ${pwInput('data-hpw-new', 'Mật khẩu mới', 'next')}
+    ${pwInput('data-hpw-new2', 'Nhập lại mật khẩu mới', 'done')}
     <div class="pw-err" data-hpw-err></div>
-    <div class="row2"><button type="button" class="btn" data-act="close">Huỷ</button><button type="submit" class="btn primary">Lưu</button></div></form>`);
+    <div class="row2"><button type="button" class="btn" data-act="hid-pw-cancel">Huỷ</button><button type="submit" class="btn primary">Lưu</button></div></form>`);
+}
+function hidPwBack(msg) {
+  const back = pwFromUnlock, next = hidNext;
+  pwFromUnlock = false;
+  if (back) hidSheet(next); else { closeSheet(); hidNext = null; }
+  if (msg) toast(msg);
 }
 async function hidPwSave() {
-  const v = k => document.querySelector(`[data-hpw-${k}]`)?.value ?? '', err = document.querySelector('[data-hpw-err]');
-  const say = t => { if (err) err.textContent = t; };
-  if (!(await checkPw(v('old')))) return say('Mật khẩu hiện tại chưa đúng');
+  const el = k => document.querySelector(`[data-hpw-${k}]`), v = k => (el(k) || {}).value || '', err = document.querySelector('[data-hpw-err]');
+  const say = (t, k) => { if (err) err.textContent = t; if (k && el(k)) { if (k === 'old' || k === 'new2') el(k).value = ''; el(k).focus(); } };
+  // bấm "Tiếp" trên bàn phím (Enter) khi ô sau còn trống thì chỉ chuyển sang ô đó, chưa báo lỗi
+  const empty = ['old', 'new', 'new2'].find(k => !v(k));
+  if (empty) { if (err) err.textContent = ''; if (el(empty)) el(empty).focus(); return; }
+  if (!(await checkPw(v('old')))) return say('Mật khẩu hiện tại chưa đúng', 'old');
   const next = v('new');
-  if (!next) return say('Gõ mật khẩu mới nhé');
-  if (next !== v('new2')) return say('Hai ô mật khẩu mới chưa giống nhau');
+  if (next !== v('new2')) return say('Hai ô mật khẩu mới chưa giống nhau', 'new2');
   try { await put('meta', await pwHash(next), 'hidpw'); } catch { return say('Không lưu được, thử lại nhé'); }
-  closeSheet(); toast('✓ Đã đổi mật khẩu');
+  hidPwBack('✓ Đã đổi mật khẩu');
 }
 
 /* ===== Sự kiện ===== */
@@ -1748,7 +1780,8 @@ document.addEventListener('click', e => {
   else if (a === 'close') { closeSheet(); pending = null; hidNext = null; }
   else if (a === 'hid-ask') hidSheet();
   else if (a === 'hid-lock') lockHidden();
-  else if (a === 'hid-pw') hidPwSheet();
+  else if (a === 'hid-pw') hidPwSheet(t.dataset.from === 'unlock');
+  else if (a === 'hid-pw-cancel') hidPwBack();
   else if (a === 'imp-go') { if (pending) applyImport(); }
   else if (a === 'imp-cancel') { closeSheet(); pending = null; toast('Đã huỷ, tủ sách giữ nguyên'); }
   else if (a === 'pick-all') { const l = pending.rows.filter(r => r.kind === t.dataset.k), v = !l.every(r => r.mode !== 'skip'); l.forEach(r => { r.mode = v ? 'add' : 'skip'; }); refreshImportSheet(); }
@@ -1819,6 +1852,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.matches('.pw-box input')) { const er = document.querySelector('[data-hpw-err]'); if (er) er.textContent = ''; return; }
   if (t.matches('[data-tagq]')) { S.tagq = t.value; refreshTagSheet(); return; }
   if (t.matches('[data-q]')) { S.q = t.value; listView(true); return; }
   if (t.matches('[data-df]')) { const d = draft(S.did); if (d) { d[t.dataset.df] = t.value; saveDraftSoon(d); if (t.dataset.df === 'author') try { localStorage.setItem('draft-author', t.value.trim()); } catch {} } return; }
