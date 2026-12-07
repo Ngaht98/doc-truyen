@@ -318,6 +318,7 @@
   .heart svg { width: 14px; height: 14px; fill: currentColor; stroke-width: 1.5; }
   .tile .cover .heart { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: rgb(255 255 255 / .85); display: grid; place-items: center; }
   .del-zone { margin-top: 26px; display: grid; gap: 6px; }
+  .pw-link { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13.5px; text-decoration: underline; padding: 8px; margin: 4px auto 0; display: block; cursor: pointer; }
   .del-zone small { color: var(--muted); font-size: 12.5px; text-align: center; }
   .fav-empty .big { background: var(--field); background: color-mix(in srgb, #e0446a 14%, var(--card)); color: #e0446a; }
 
@@ -424,7 +425,7 @@
    Truyện chữ và truyện tranh (file .wmkho dạng .zip, ảnh từng trang lưu riêng trong IndexedDB “pages”).
    Mục ẩn: truyện có hidden = true chỉ hiện sau khi nhập mật khẩu (mặc định 210), rời app quá 1 phút thì tự khoá lại.
    Nhập kho: so với tủ sách đang có, hiện truyện mới / có bản mới hơn / trùng y hệt để chọn rồi mới lưu (một giao dịch: lỗi giữa chừng thì không đổi gì), chỗ đang đọc vẫn giữ. */
-const APP_VERSION = '3.3.0 · 06/12/2026';
+const APP_VERSION = '3.4.0 · 07/12/2026';
 const FORMAT = 'TienIchWM-kho';
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1018,6 +1019,17 @@ async function resetCover() {
 }
 $coverFile.addEventListener('change', () => { const f = $coverFile.files[0]; $coverFile.value = ''; if (f) setCover(f); });
 
+async function toggleHidden(id) {
+  const s = story(id);
+  if (!s) return;
+  const hide = !s.hidden, next = Object.assign({}, s);
+  if (hide) next.hidden = true; else delete next.hidden;
+  try { await put('stories', next); } catch (e) { toast('Không lưu được, thử lại nhé', true); return; }
+  await load(); listCache = null;
+  toast(hide ? `🔒 Đã khoá “${s.title}”` : `🔓 Đã bỏ khoá “${s.title}”`);
+  // truyện đã sang mục kia: về tủ sách
+  if (history.state?.view === 'story') history.back(); else { S.view = 'list'; render(); }
+}
 async function deleteStory(id) {
   const s = story(id);
   if (!s || !confirm(`Xoá truyện “${s.title}” khỏi điện thoại?
@@ -1235,7 +1247,8 @@ function storyView() {
     ${s.chapters.length ? `<button class="btn primary go" data-act="read" data-cid="${esc(cur || s.chapters[0].id)}">${icon('book')}${p ? `Đọc tiếp · Chương ${p.i + 1}` : 'Bắt đầu đọc'}</button>` : ''}
     <div class="sec"><span>Mục lục</span><span>${num(s.chapters.length)} chương</span></div>
     <div class="chapters">${s.chapters.map((c, i) => `<button class="ch${c.id === cur ? ' cur' : p && i < p.i ? ' done' : ''}" data-act="read" data-cid="${esc(c.id)}"><span class="n">${i + 1}</span><span class="ct">${esc(c.title)}</span><span class="w">${isComic(s) ? num(c.pages ? c.pages.length : 0) + ' tr' : num(c.words)}</span></button>`).join('') || '<div class="ch">Truyện chưa có chương nào.</div>'}</div>
-    <div class="del-zone"><button class="btn danger block" data-act="del-story">${icon('trash')}Xoá truyện khỏi điện thoại</button><small>Chỉ xoá trên điện thoại này, truyện trên máy tính vẫn còn</small></div></div>`;
+    <div class="del-zone"><button class="btn block" data-act="hide-story">${icon(s.hidden ? 'unlock' : 'lock')}${s.hidden ? 'Bỏ khoá truyện này' : 'Khoá truyện này'}</button><small>${s.hidden ? 'Truyện hiện lại ở tủ sách chung' : 'Truyện chỉ thấy sau khi mở ổ khoá ở Tủ sách'}</small></div>
+    <div class="del-zone" style="margin-top:14px"><button class="btn danger block" data-act="del-story">${icon('trash')}Xoá truyện khỏi điện thoại</button><small>Chỉ xoá trên điện thoại này, truyện trên máy tính vẫn còn</small></div></div>`;
   const d = $app.querySelector('[data-desc]');
   if (d && d.scrollHeight <= d.clientHeight + 4) { d.classList.add('open', 'full'); d.removeAttribute('data-act'); $app.querySelector('button.more')?.remove(); }
   if (S.scrollTo != null) { scrollTo(0, S.scrollTo); S.scrollTo = null; } else scrollTo(0, 0);
@@ -1613,7 +1626,6 @@ async function settingsView() {
     </div>
     ${S.hid ? `<div class="group-t">Mục riêng</div>
     <div class="group">
-      <button class="item act" data-act="hid-pw"><span class="ico">${icon('lock')}</span><span class="lbl">Đổi mật khẩu<small style="color:var(--muted);font-weight:400">Mật khẩu riêng của điện thoại này</small></span></button>
       <button class="item act" data-act="hid-lock"><span class="ico">${icon('unlock')}</span><span class="lbl">Khoá lại<small style="color:var(--muted);font-weight:400">Rời app quá 1 phút cũng tự khoá</small></span></button>
     </div>` : ''}
     <div class="group-f">Truyện chỉ nằm trong máy này, không gửi lên mạng. Xoá biểu tượng app trên màn hình chính cũng xoá hết dữ liệu.</div>
@@ -1621,6 +1633,7 @@ async function settingsView() {
     <div class="group-t">Khác</div>
     <div class="group">
       ${toggle('hint', 'Hiện gợi ý “Thêm vào MH chính”', 'Chỉ hiện khi mở bằng tab trình duyệt thường')}
+      <button class="item act" data-act="hid-pw"><span class="ico">${icon('lock')}</span><span class="lbl">Đổi mật khẩu<small style="color:var(--muted);font-weight:400">Mật khẩu ổ khoá ở Tủ sách, riêng của điện thoại này</small></span></button>
       <button class="item act" data-act="reset-prefs"><span class="ico">${icon('undo')}</span><span class="lbl">Khôi phục cài đặt mặc định</span></button>
     </div>
     <div class="about">Đọc truyện · phiên bản ${APP_VERSION}<br>${standalone() ? 'Đang chạy như ứng dụng trên màn hình chính' : 'Đang mở trong trình duyệt'}</div></div>`;
@@ -1676,10 +1689,11 @@ let hidNext = null; // việc làm tiếp sau khi mở khoá (nhập file kho c�
 function hidSheet(next) {
   hidNext = next || null;
   document.querySelector('.toast')?.remove(); // thông báo cũ khỏi che ô mật khẩu
-  openSheet(`<h3>${next ? 'File có truyện trong mục riêng' : 'Mục riêng'}</h3><form class="pw-box" data-hid-form>
+  openSheet(`<h3>${next ? 'File có truyện cần mật khẩu' : 'Nhập mật khẩu'}</h3><form class="pw-box" data-hid-form>
     <input type="password" data-hpw maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Mật khẩu" aria-label="Mật khẩu" enterkeyhint="go">
     <div class="pw-err" data-hpw-err></div>
-    <div class="row2"><button type="button" class="btn" data-act="close">Huỷ</button><button type="submit" class="btn primary">Mở</button></div></form>`);
+    <div class="row2"><button type="button" class="btn" data-act="close">Huỷ</button><button type="submit" class="btn primary">Mở</button></div>
+    <button type="button" class="pw-link" data-act="hid-pw">Đổi mật khẩu</button></form>`);
   document.querySelector('[data-hpw]')?.focus();
 }
 async function hidGo() {
@@ -1702,7 +1716,8 @@ function lockHidden(quiet) {
   if (!quiet) toast('Đã khoá mục riêng');
 }
 function hidPwSheet() {
-  openSheet(`<h3>Đổi mật khẩu mục riêng</h3><form class="pw-box" data-hidpw-form>
+  hidNext = null;
+  openSheet(`<h3>Đổi mật khẩu</h3><form class="pw-box" data-hidpw-form>
     <input type="password" data-hpw-old maxlength="100" autocomplete="off" placeholder="Mật khẩu hiện tại" aria-label="Mật khẩu hiện tại">
     <input type="password" data-hpw-new maxlength="100" autocomplete="new-password" placeholder="Mật khẩu mới" aria-label="Mật khẩu mới">
     <input type="password" data-hpw-new2 maxlength="100" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới" aria-label="Nhập lại mật khẩu mới">
@@ -1717,7 +1732,7 @@ async function hidPwSave() {
   if (!next) return say('Gõ mật khẩu mới nhé');
   if (next !== v('new2')) return say('Hai ô mật khẩu mới chưa giống nhau');
   try { await put('meta', await pwHash(next), 'hidpw'); } catch { return say('Không lưu được, thử lại nhé'); }
-  closeSheet(); toast('✓ Đã đổi mật khẩu mục riêng');
+  closeSheet(); toast('✓ Đã đổi mật khẩu');
 }
 
 /* ===== Sự kiện ===== */
@@ -1758,6 +1773,7 @@ document.addEventListener('click', e => {
   }
   else if (a === 'fav') toggleFav(S.sid);
   else if (a === 'del-story') deleteStory(S.sid);
+  else if (a === 'hide-story') toggleHidden(S.sid);
   else if (a === 'new-draft') newDraft();
   else if (a === 'open-draft') go({ view: 'draft', did: t.dataset.id });
   else if (a === 'open-chap') { S.draftY = scrollY; go({ view: 'chap', chid: t.dataset.cid }); }
