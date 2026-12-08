@@ -427,7 +427,7 @@
    Truyện chữ và truyện tranh (file .wmkho dạng .zip, ảnh từng trang lưu riêng trong IndexedDB “pages”).
    Mục ẩn: truyện có hidden = true chỉ hiện sau khi nhập mật khẩu (mặc định 210), rời app quá 1 phút thì tự khoá lại.
    Nhập kho: so với tủ sách đang có, hiện truyện mới / có bản mới hơn / trùng y hệt để chọn rồi mới lưu (một giao dịch: lỗi giữa chừng thì không đổi gì), chỗ đang đọc vẫn giữ. */
-const APP_VERSION = '3.4.1 · 07/12/2026';
+const APP_VERSION = '3.4.2 · 08/12/2026';
 const FORMAT = 'TienIchWM-kho';
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1728,14 +1728,15 @@ async function hidGo() {
   if (S.view === 'read') savePos(true);
   S.hid = true; dataRev++; listCache = null; S.tags = []; S.q = '';
   if (next) { next(); return; }
-  if (isListView()) { render(); scrollTo(0, 0); } else go({ view: 'list' }, TOP.includes(S.view));
+  if (isListView()) render(); else go({ view: 'list' }, TOP.includes(S.view));
+  scrollTo(0, 0);
 }
 function lockHidden(quiet) {
   if (!S.hid) return;
   if (S.view === 'read') savePos(true);
   S.hid = false; dataRev++; listCache = null; S.tags = []; S.q = ''; pending = null; hidNext = null;
   closeSheet();
-  if (!TOP.includes(S.view)) go({ view: 'list' }, true); else { render(); if (isListView()) scrollTo(0, 0); }
+  if (!TOP.includes(S.view)) { go({ view: 'list' }, true); scrollTo(0, 0); } else { render(); if (isListView()) scrollTo(0, 0); }
   if (!quiet) toast('Đã khoá mục riêng');
 }
 function hidPwSheet(fromUnlock) {
@@ -1918,8 +1919,13 @@ function hashOf(st) {
   return st.view === 'list' ? location.pathname + location.search : st.view === 'settings' ? '#cai-dat' : st.view === 'favs' ? '#yeu-thich' : st.view === 'drafts' ? '#viet'
     : st.view === 'draft' ? `#viet=${e(st.did)}` : st.view === 'chap' ? `#viet=${e(st.did)}&ch=${e(st.chid)}` : st.view === 'story' ? `#s=${e(st.sid)}` : `#s=${e(st.sid)}&c=${e(st.cid)}`;
 }
+// App tự lo chỗ cuộn của từng màn hình. Để trình duyệt tự khôi phục thì iPhone (tải lại app sau khi rời đi, hay quay lại)
+// đặt chỗ cuộn cũ của trang truyện tranh lên danh sách → danh sách bị kéo xuống tận cuối
+try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch {}
 function go(state, replace) {
   if (S.view === 'read') savePos(true);
+  if (S.view === 'story' && state.view !== 'story') S.storyY = scrollY; // rời trang truyện (đọc, cài đặt…): quay lại thì về đúng chỗ
+  else if (state.view === 'story') S.storyY = null;
   if (state.view === 'settings') { state.sid = S.sid; state.cid = S.cid; state.from = S.view; }
   if (state.view === 'chap' || state.view === 'draft') state.did = state.did ?? S.did;
   Object.assign(S, state);
@@ -1934,8 +1940,9 @@ addEventListener('popstate', e => {
   if (st.view === 'list' || st.view === 'favs') S.tags = Array.isArray(st.tags) ? st.tags : [];
   closeSheet();
   render();
-  if (isListView() && !TOP.includes(was) && S.listY != null) scrollTo(0, S.listY);
+  if (isListView()) scrollTo(0, !TOP.includes(was) && S.listY != null ? Math.min(S.listY, maxY()) : 0);
   else if (S.view === 'draft' && was === 'chap') scrollTo(0, S.draftY || 0);
+  else if (S.view === 'story' && was !== 'story' && S.storyY != null) scrollTo(0, Math.min(S.storyY, maxY()));
 });
 
 (async () => {
@@ -1963,6 +1970,7 @@ addEventListener('popstate', e => {
     }
   }
   render();
+  if (isListView()) scrollTo(0, 0);
 })();
 
 // Lưu giao diện vào máy để mở được khi không có mạng; có bản mới thì báo để tải lại
